@@ -6,10 +6,11 @@
 #include <expected>
 #include <span>
 
-namespace epm::crypto {
-
-class SecretBuffer {
-public:
+namespace epm::crypto
+{
+  class SecretBuffer
+  {
+  public:
     [[nodiscard]] static std::expected<SecretBuffer, Error> allocate(std::size_t size) noexcept;
 
     SecretBuffer() noexcept = default;
@@ -24,12 +25,11 @@ public:
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] bool empty() const noexcept;
 
-private:
+  private:
     SecretBuffer(std::byte* data, std::size_t size) noexcept;
     void release() noexcept;
 
     std::byte* data_ = nullptr;
     std::size_t size_ = 0;
-};
-
+  };
 }
