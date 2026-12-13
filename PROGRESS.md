@@ -52,6 +52,7 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] f. Root: `epm_add_module(crypto 0.1)`, switch `EPM_CRYPTO_FROM_PACKAGE`. Source and package modes both configure.
 - [x] g. Root presets (Windows debug/release workflows pass; Android untested). Ninja now from VS Build Tools 2026.
 - [x] h. Verified with an outside consumer: asks 0.1 -> runs "crypto 0.1.0" (Debug + Release); asks 0.2 or 1.0 -> rejected.
+- [x] h2. Windows presets switched to Ninja Multi-Config: one folder `build/windows` (Debug + Release). Crypto alone: `build/crypto`. Android stays one folder per type (multi-config with Qt Android not verified).
 - [ ] i. Next (owner decision): libsodium via vcpkg
 - [ ] Open: strip comments from `tools/env.ps1`? Rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
