@@ -4,7 +4,7 @@
 
 std::string_view epm::crypto::version() noexcept
 {
-  return EPM_CRYPTO_VERSION;
+  return EPM_MODULE_VERSION;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

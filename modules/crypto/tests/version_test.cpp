@@ -4,7 +4,7 @@
 
 int main()
 {
-  return epm::crypto::version() == EPM_CRYPTO_EXPECTED_VERSION ? 0 : 1;
+  return epm::crypto::version() == EPM_EXPECTED_VERSION ? 0 : 1;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
