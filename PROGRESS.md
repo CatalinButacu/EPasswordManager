@@ -53,7 +53,10 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] g. Root presets (Windows debug/release workflows pass; Android untested). Ninja now from VS Build Tools 2026.
 - [x] h. Verified with an outside consumer: asks 0.1 -> runs "crypto 0.1.0" (Debug + Release); asks 0.2 or 1.0 -> rejected.
 - [x] h2. Windows presets switched to Ninja Multi-Config: one folder `build/windows` (Debug + Release). Crypto alone: `build/crypto`. Android stays one folder per type (multi-config with Qt Android not verified).
-- [ ] i. Next (owner decision): libsodium via vcpkg
+- [x] i. libsodium 1.0.22 via vcpkg (VS Build Tools vcpkg, baseline d07e37a8). One `vcpkg.json` per module + root `vcpkg.json` (union, same baseline). vcpkg cache and downloads in `tools/vcpkg/`. crypto: `initialize()` + test. Debug + Release 2/2 passed.
+- [x] j. Presets: vcpkg toolchain for all; triplets x64-windows-static-md, arm64-osx, arm64-ios, arm64-android. macOS + iOS presets written, skipped on Windows (condition Darwin). Android + Apple untested.
+- Finding: vcpkg's `unofficial-sodium` config works only under the vcpkg toolchain. Consumers of the crypto package must use vcpkg too. Root package mode (`EPM_CRYPTO_FROM_PACKAGE=ON`) configures and builds; link proven when a consumer target exists.
+- [ ] k. Next module (owner decision): vault
 - [ ] Open: strip comments from `tools/env.ps1`? Rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
 - [ ] 8. Build and run on the phone over USB (ADB)

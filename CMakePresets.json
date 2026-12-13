@@ -6,7 +6,8 @@
       "name": "base",
       "hidden": true,
       "binaryDir": "${sourceDir}/build/${presetName}",
-      "installDir": "${sourceDir}/out/install/${presetName}"
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
     },
     {
       "name": "windows",
@@ -22,7 +23,43 @@
         "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
         "CMAKE_CXX_COMPILER": "cl",
         "CMAKE_MAKE_PROGRAM": "$env{DevEnvDir}CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
-        "CMAKE_PREFIX_PATH": "$env{EPM_QT_DESKTOP}"
+        "CMAKE_PREFIX_PATH": "$env{EPM_QT_DESKTOP}",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md"
+      }
+    },
+    {
+      "name": "macos",
+      "displayName": "macOS (Debug + Release, untested)",
+      "inherits": "base",
+      "generator": "Ninja Multi-Config",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_PREFIX_PATH": "$env{EPM_QT_MACOS}",
+        "VCPKG_TARGET_TRIPLET": "arm64-osx"
+      }
+    },
+    {
+      "name": "ios",
+      "displayName": "iPhone and iPad (Debug + Release, untested)",
+      "inherits": "base",
+      "generator": "Xcode",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
+        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "$env{EPM_QT_IOS}/lib/cmake/Qt6/qt.toolchain.cmake",
+        "QT_HOST_PATH": "$env{EPM_QT_MACOS}",
+        "VCPKG_TARGET_TRIPLET": "arm64-ios",
+        "BUILD_TESTING": "OFF"
       }
     },
     {
@@ -30,11 +67,12 @@
       "hidden": true,
       "inherits": "base",
       "generator": "Ninja",
-      "toolchainFile": "$env{EPM_QT_ANDROID}/lib/cmake/Qt6/qt.toolchain.cmake",
       "cacheVariables": {
+        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "$env{EPM_QT_ANDROID}/lib/cmake/Qt6/qt.toolchain.cmake",
         "QT_HOST_PATH": "$env{EPM_QT_DESKTOP}",
         "ANDROID_SDK_ROOT": "$env{ANDROID_SDK_ROOT}",
         "ANDROID_NDK_ROOT": "$env{ANDROID_NDK_ROOT}",
+        "VCPKG_TARGET_TRIPLET": "arm64-android",
         "BUILD_TESTING": "OFF"
       }
     },
@@ -62,6 +100,22 @@
       "configurePreset": "windows",
       "configuration": "Release"
     },
+    {
+      "name": "macos-debug",
+      "configurePreset": "macos",
+      "configuration": "Debug"
+    },
+    {
+      "name": "macos-release",
+      "configurePreset": "macos",
+      "configuration": "Release"
+    },
+    { "name": "ios-debug", "configurePreset": "ios", "configuration": "Debug" },
+    {
+      "name": "ios-release",
+      "configurePreset": "ios",
+      "configuration": "Release"
+    },
     { "name": "android-debug", "configurePreset": "android-debug" },
     { "name": "android-release", "configurePreset": "android-release" }
   ],
@@ -75,6 +129,18 @@
     {
       "name": "windows-release",
       "configurePreset": "windows",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "macos-debug",
+      "configurePreset": "macos",
+      "configuration": "Debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "macos-release",
+      "configurePreset": "macos",
       "configuration": "Release",
       "output": { "outputOnFailure": true }
     }
@@ -94,6 +160,22 @@
         { "type": "configure", "name": "windows" },
         { "type": "build", "name": "windows-release" },
         { "type": "test", "name": "windows-release" }
+      ]
+    },
+    {
+      "name": "macos-debug",
+      "steps": [
+        { "type": "configure", "name": "macos" },
+        { "type": "build", "name": "macos-debug" },
+        { "type": "test", "name": "macos-debug" }
+      ]
+    },
+    {
+      "name": "macos-release",
+      "steps": [
+        { "type": "configure", "name": "macos" },
+        { "type": "build", "name": "macos-release" },
+        { "type": "test", "name": "macos-release" }
       ]
     }
   ]
