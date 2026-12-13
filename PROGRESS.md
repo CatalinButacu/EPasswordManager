@@ -56,7 +56,8 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] i. libsodium 1.0.22 via vcpkg (VS Build Tools vcpkg, baseline d07e37a8). One `vcpkg.json` per module + root `vcpkg.json` (union, same baseline). vcpkg cache and downloads in `tools/vcpkg/`. crypto: `initialize()` + test. Debug + Release 2/2 passed.
 - [x] j. Presets: vcpkg toolchain for all; triplets x64-windows-static-md, arm64-osx, arm64-ios, arm64-android. macOS + iOS presets written, skipped on Windows (condition Darwin). Android + Apple untested.
 - Finding: vcpkg's `unofficial-sodium` config works only under the vcpkg toolchain. Consumers of the crypto package must use vcpkg too. Root package mode (`EPM_CRYPTO_FROM_PACKAGE=ON`) configures and builds; link proven when a consumer target exists.
-- [ ] k. Next module (owner decision): vault
+- [x] l. Restructure (owner draft approved): crypto in layout B (`include/`, `source/`, `tests/`, `package.cmake.in`), `scripts/env.ps1`, `tools/` fully ignored, build tree `build/<platform>/<Debug|Release>`. One module alone: `--target epm_crypto`, `ctest -R crypto`. Windows workflows 2/2 passed; crypto alone 2/2 passed.
+- [ ] m. Design module logic + minimal deployable version (owner request, in progress)
 - [ ] Open: strip comments from `tools/env.ps1`? Rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
 - [ ] 8. Build and run on the phone over USB (ADB)
