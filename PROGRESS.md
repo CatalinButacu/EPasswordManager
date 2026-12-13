@@ -38,8 +38,8 @@ Windows tools: VS Build Tools 2026 (CMake 4.3.1, Ninja 1.13.2, MSVC 14.52, vcpkg
 - [x] 2. Create `.venv/` with aqtinstall only (downloads Qt). aqtinstall 3.3.0.
 - [x] 3. Qt for Windows: use existing Qt 6.8.0 LTS at `C:\dev\qt\6.8.0\6.8.0\msvc2022_64` (owner choice B, 2026-12-13). Exception to "all local", like VS.
 - [x] 4. Add `tools/env.ps1` (VS dev shell + Qt path, this shell only). Verified: MSVC 19.52 x64, CMake 4.3.1, Ninja 1.13.2, Qt debug DLLs present.
-- [ ] 5. Write CMake layout + hello app (CMakeLists.txt, CMakePresets.json, main.cpp, Main.qml)
-- [ ] 6. Build and run on Windows (debug + release)
+- [x] 5. Write CMake layout + hello app (design 07; core/app/tests, presets, edition switches)
+- [x] 6. Build and run on Windows. Debug + release built, CTest 1/1 passed, app window opens, idle CPU 0 ms in 10 s, offline edition builds (sync=0 hibp=0). Note: 2 MSVC C4702 warnings come from Qt 6.8.0 headers, not our code.
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
 - [ ] 8. Build and run on the phone over USB (ADB)
 - [ ] 9. Measure idle CPU on PC and battery on phone
