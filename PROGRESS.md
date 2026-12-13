@@ -66,6 +66,12 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] o1. crypto: `fill_random` (randombytes_buf). 4/4 tests Debug + Release.
 - [x] o2. crypto: `derive_key` (Argon2id id13), default 64 MiB / 2 passes; sizes checked against libsodium with static_assert. 5/5 tests. Benchmark on this PC (Release, best of 5, 2 runs): 64 MiB x2 86-90 ms, x4 150-161 ms, x6 222 ms, x8 280-287 ms; 256 MiB x3 535-567 ms. Owner picked default 64 MiB x8 (`kdf_default`).
 - [x] o3. crypto: `seal` / `open` (XChaCha20-Poly1305 IETF, layout nonce|ciphertext|tag, associated data). Tests: round trip, empty, random nonce, wrong key, changed body/nonce/header -> bad_message, too short / wrong key size -> invalid_argument. 6/6 Debug + Release.
+- [x] s. CMake: shared `epm_module(name SOURCES ... TESTS ...)` in `cmake/EpmModule.cmake` (library, alias, C++23, install, package, tests). Module version is a generated `constexpr` header (`epm/<name>/version.hpp`).
+- [x] t. crypto: `SecretText` = `std::vector<char, WipingAllocator<char>>` (wipes on every free; cheap per entry, not swap-locked).
+- [x] u. vault module: `Entry` (plain struct; password + notes are SecretText; id 16 random bytes; created/changed/deleted for sync), `new_entry_id()`. 7/7 tests Debug + Release.
+- [ ] v. vault: `Vault` (add, update, remove, find)
+- [ ] w. vault: entry serialization format inside the encrypted body (decide: library vs own format)
+- [ ] x. vault: `VaultFile` (create, open, save; header as associated data; temp file + rename)
 - [ ] Open: rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
 
 ## Security checklist (tick only when a test proves it)
