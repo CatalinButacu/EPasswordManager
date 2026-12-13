@@ -1,11 +1,10 @@
 #pragma once
 
-#include <epm/crypto/error.hpp>
-
 #include <cstddef>
 #include <expected>
 #include <memory>
 #include <span>
+#include <system_error>
 
 namespace epm::crypto
 {
@@ -17,7 +16,7 @@ struct SodiumFree
 class SecretBuffer
 {
 public:
-  [[nodiscard]] static std::expected<SecretBuffer, Error> allocate(std::size_t size) noexcept;
+  [[nodiscard]] static std::expected<SecretBuffer, std::errc> allocate(std::size_t size) noexcept;
 
   [[nodiscard]] std::span<std::byte> bytes() noexcept;
   [[nodiscard]] std::span<const std::byte> bytes() const noexcept;

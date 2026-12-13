@@ -8,10 +8,14 @@
 
 using epm::crypto::SecretBuffer;
 
+// ---------------------------------------------------------------------------------------------------------------------
+
 static_assert(!std::is_copy_constructible_v<SecretBuffer>);
 static_assert(!std::is_copy_assignable_v<SecretBuffer>);
 static_assert(std::is_nothrow_move_constructible_v<SecretBuffer>);
 static_assert(std::is_nothrow_move_assignable_v<SecretBuffer>);
+
+// ---------------------------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -74,3 +78,5 @@ int main()
   const bool ok = allocates_zeroed_memory() && zero_size_is_empty() && move_transfers_ownership();
   return ok ? 0 : 1;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 #pragma once
 
+// ---------------------------------------------------------------------------------------------------------------------
+
 inline std::span<std::byte> epm::crypto::SecretBuffer::bytes() noexcept
 {
   return {data_.get(), size()};
@@ -25,3 +27,5 @@ inline bool epm::crypto::SecretBuffer::empty() const noexcept
 {
   return data_ == nullptr;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
