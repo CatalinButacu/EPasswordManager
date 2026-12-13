@@ -1,0 +1,8 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(epm_crypto 0.1)
+
+include("${CMAKE_CURRENT_LIST_DIR}/epm_vaultTargets.cmake")
+
+check_required_components(epm_vault)

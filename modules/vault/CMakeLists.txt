@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.25)
+project(epm_vault VERSION 0.1.0 LANGUAGES CXX)
+
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/EpmModule.cmake)
+
+if(NOT TARGET epm::crypto)
+  find_package(epm_crypto 0.1 REQUIRED)
+endif()
+
+epm_module(vault
+  SOURCES
+    source/entry.cpp
+  TESTS
+    tests/entry_test.cpp)
+target_link_libraries(epm_vault PUBLIC epm::crypto)
