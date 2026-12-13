@@ -64,7 +64,11 @@ auto epm::crypto::seal(std::span<const std::byte> key, std::span<const std::byte
 auto epm::crypto::open(std::span<const std::byte> key, std::span<const std::byte> sealed,
                        std::span<const std::byte> associated) noexcept -> std::expected<SecretBuffer, std::errc>
 {
-  if (key.size() != key_size || sealed.size() < seal_overhead)
+  if (key.size() != key_size)
+  {
+    return std::unexpected(std::errc::invalid_argument);
+  }
+  if (sealed.size() < seal_overhead)
   {
     return std::unexpected(std::errc::invalid_argument);
   }

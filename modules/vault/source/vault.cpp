@@ -23,11 +23,19 @@ namespace
 
   auto contains(std::string_view text, std::string_view part) noexcept -> bool
   {
+    if (part.empty())
+    {
+      return true;
+    }
+
     const auto same = [](char a, char b) -> bool
     {
-      return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+      const int left = std::tolower(static_cast<unsigned char>(a));
+      const int right = std::tolower(static_cast<unsigned char>(b));
+      return left == right;
     };
-    return part.empty() || !std::ranges::search(text, part, same).empty();
+    const auto match = std::ranges::search(text, part, same);
+    return !match.empty();
   }
 }
 
@@ -93,7 +101,15 @@ auto Vault::search(std::string_view text) const -> std::vector<const Entry*>
   std::vector<const Entry*> found;
   for (const Entry& entry : entries_)
   {
-    if (!entry.deleted && (contains(entry.title, text) || contains(entry.username, text) || contains(entry.url, text)))
+    if (entry.deleted)
+    {
+      continue;
+    }
+
+    const bool in_title = contains(entry.title, text);
+    const bool in_username = contains(entry.username, text);
+    const bool in_url = contains(entry.url, text);
+    if (in_title || in_username || in_url)
     {
       found.push_back(&entry);
     }
