@@ -64,8 +64,8 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] q. Style: namespace bodies not indented, `.cpp` without namespace blocks, `// ---` separators, errors are `std::errc`, SecretBuffer uses `unique_ptr` + sodium deleter (rule of zero).
 - [x] r. Memory-lock flag dropped (owner: overengineered; flipping it gains an attacker nothing). Swap protection stays best effort inside sodium_malloc.
 - [x] o1. crypto: `fill_random` (randombytes_buf). 4/4 tests Debug + Release.
-- [x] o2. crypto: `derive_key` (Argon2id id13), default 64 MiB / 2 passes; sizes checked against libsodium with static_assert. 5/5 tests. Benchmark on this PC (Release, best of 5, 2 runs): 64 MiB x2 86-90 ms, x4 150-161 ms, x6 222 ms, x8 280-287 ms; 256 MiB x3 535-567 ms. Default still x2 until owner picks.
-- [ ] o3. crypto: `seal` / `open` (XChaCha20-Poly1305 with header as associated data)
+- [x] o2. crypto: `derive_key` (Argon2id id13), default 64 MiB / 2 passes; sizes checked against libsodium with static_assert. 5/5 tests. Benchmark on this PC (Release, best of 5, 2 runs): 64 MiB x2 86-90 ms, x4 150-161 ms, x6 222 ms, x8 280-287 ms; 256 MiB x3 535-567 ms. Owner picked default 64 MiB x8 (`kdf_default`).
+- [x] o3. crypto: `seal` / `open` (XChaCha20-Poly1305 IETF, layout nonce|ciphertext|tag, associated data). Tests: round trip, empty, random nonce, wrong key, changed body/nonce/header -> bad_message, too short / wrong key size -> invalid_argument. 6/6 Debug + Release.
 - [ ] Open: rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
 
 ## Security checklist (tick only when a test proves it)
@@ -74,7 +74,7 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 | --- | ----------------------------- | ------------------------------------------------------------- | ------------- | ------ |
 | S1  | Vault file stolen             | Argon2id key + XChaCha20-Poly1305                             | MVP           | open   |
 | S2  | Offline guessing              | Argon2id cost; master password strength check                 | MVP           | open   |
-| S3  | File tampering                | AEAD over header + body; any change fails                     | MVP           | open   |
+| S3  | File tampering                | AEAD over header + body; any change fails                     | MVP           | crypto level tested; file level open |
 | S4  | Memory, swap, dumps           | SecretBuffer (guard pages, best-effort lock, wipe on free) | MVP           | partly |
 | S5  | Master password in Qt strings | minimize copies; wipe input buffers                           | MVP (screens) | open   |
 | S6  | Clipboard snooping            | auto-clear; exclude from clipboard history (to verify)        | MVP           | open   |

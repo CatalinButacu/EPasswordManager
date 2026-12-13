@@ -7,6 +7,7 @@ include(CMakePackageConfigHelpers)
 find_package(unofficial-sodium CONFIG REQUIRED)
 
 add_library(epm_crypto STATIC
+  source/aead.cpp
   source/init.cpp
   source/kdf.cpp
   source/random.cpp
@@ -70,6 +71,10 @@ if(BUILD_TESTING)
   add_executable(epm_crypto_kdf_test tests/kdf_test.cpp)
   target_link_libraries(epm_crypto_kdf_test PRIVATE epm::crypto)
   add_test(NAME crypto.kdf COMMAND epm_crypto_kdf_test)
+
+  add_executable(epm_crypto_aead_test tests/aead_test.cpp)
+  target_link_libraries(epm_crypto_aead_test PRIVATE epm::crypto)
+  add_test(NAME crypto.aead COMMAND epm_crypto_aead_test)
 
   add_executable(epm_crypto_kdf_benchmark tests/kdf_benchmark.cpp)
   target_link_libraries(epm_crypto_kdf_benchmark PRIVATE epm::crypto)

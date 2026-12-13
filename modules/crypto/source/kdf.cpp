@@ -6,7 +6,6 @@ using epm::crypto::KdfCost;
 using epm::crypto::SecretBuffer;
 
 static_assert(epm::crypto::salt_size == crypto_pwhash_SALTBYTES);
-static_assert(epm::crypto::key_size == crypto_aead_xchacha20poly1305_ietf_KEYBYTES);
 static_assert(epm::crypto::kdf_interactive.passes == crypto_pwhash_OPSLIMIT_INTERACTIVE);
 static_assert(epm::crypto::kdf_interactive.memory_kib * 1024ULL == crypto_pwhash_MEMLIMIT_INTERACTIVE);
 static_assert(epm::crypto::kdf_moderate.passes == crypto_pwhash_OPSLIMIT_MODERATE);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <epm/crypto/aead.hpp>
 #include <epm/crypto/secret_buffer.hpp>
 
 #include <cstddef>
@@ -11,7 +12,6 @@
 namespace epm::crypto
 {
 inline constexpr std::size_t salt_size = 16;
-inline constexpr std::size_t key_size = 32;
 
 struct KdfCost
 {
@@ -21,6 +21,7 @@ struct KdfCost
 
 inline constexpr KdfCost kdf_interactive{2, 64 * 1024};
 inline constexpr KdfCost kdf_moderate{3, 256 * 1024};
+inline constexpr KdfCost kdf_default{8, 64 * 1024};
 
 [[nodiscard]] std::expected<SecretBuffer, std::errc> derive_key(std::span<const std::byte> password,
                                                                 std::span<const std::byte, salt_size> salt,
