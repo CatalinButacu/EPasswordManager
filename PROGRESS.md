@@ -38,8 +38,21 @@ Windows tools: VS Build Tools 2026 (CMake 4.3.1, Ninja 1.13.2, MSVC 14.52, vcpkg
 - [x] 2. Create `.venv/` with aqtinstall only (downloads Qt). aqtinstall 3.3.0.
 - [x] 3. Qt for Windows: use existing Qt 6.8.0 LTS at `C:\dev\qt\6.8.0\6.8.0\msvc2022_64` (owner choice B, 2026-12-13). Exception to "all local", like VS.
 - [x] 4. Add `tools/env.ps1` (VS dev shell + Qt path, this shell only). Verified: MSVC 19.52 x64, CMake 4.3.1, Ninja 1.13.2, Qt debug DLLs present.
-- [x] 5. Write CMake layout + hello app (design 07; core/app/tests, presets, edition switches)
-- [x] 6. Build and run on Windows. Debug + release built, CTest 1/1 passed, app window opens, idle CPU 0 ms in 10 s, offline edition builds (sync=0 hibp=0). Note: 2 MSVC C4702 warnings come from Qt 6.8.0 headers, not our code.
+- [x] 5-6. First layout built in one go, then removed (owner wants file by file). Commit 5758308.
+
+### M0 rebuild: modular, file by file (owner decisions 2026-12-13)
+
+Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`, `.hpp` / `.i.hpp`, no code comments, docs only at the end. Versions chosen at build time (static libs, CMake packages).
+
+- [x] a. Root `CMakeLists.txt` (2 lines)
+- [x] b. `modules/crypto`: project, `version.hpp`, `version.cpp`, library target
+- [ ] c. crypto: C++20 requirement, build alone
+- [ ] d. crypto: tests (CTest), only when built alone or with BUILD_TESTING
+- [ ] e. crypto: install rules + versioned package (`find_package(epm_crypto 0.1)`)
+- [ ] f. Root: add modules, per-module switch "from source" or "from installed package"
+- [ ] g. Root presets (Windows debug/release; Android untested), use VS Ninja
+- [ ] h. Verify: install crypto 0.1.0 as package, build against it, reject a wrong version
+- [ ] i. Next (owner decision): libsodium via vcpkg
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
 - [ ] 8. Build and run on the phone over USB (ADB)
 - [ ] 9. Measure idle CPU on PC and battery on phone
