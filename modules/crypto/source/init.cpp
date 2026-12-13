@@ -4,7 +4,7 @@
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-bool epm::crypto::initialize() noexcept
+auto epm::crypto::initialize() noexcept -> bool
 {
   return sodium_init() >= 0;
 }

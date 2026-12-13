@@ -6,7 +6,7 @@ TabWidth: 2
 UseTab: Never
 ColumnLimit: 120
 BreakBeforeBraces: Allman
-NamespaceIndentation: None
+NamespaceIndentation: All
 FixNamespaceComments: false
 AccessModifierOffset: -2
 IndentCaseLabels: true

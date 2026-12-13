@@ -14,7 +14,7 @@ void SodiumFree::operator()(std::byte* data) const noexcept
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::expected<SecretBuffer, std::errc> SecretBuffer::allocate(std::size_t size) noexcept
+auto SecretBuffer::allocate(std::size_t size) noexcept -> std::expected<SecretBuffer, std::errc>
 {
   if (sodium_init() < 0)
   {

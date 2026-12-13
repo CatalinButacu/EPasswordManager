@@ -7,5 +7,5 @@
 
 namespace epm::crypto
 {
-[[nodiscard]] std::expected<void, std::errc> fill_random(std::span<std::byte> output) noexcept;
+  [[nodiscard]] auto fill_random(std::span<std::byte> output) noexcept -> std::expected<void, std::errc>;
 }

@@ -10,20 +10,20 @@
 
 namespace epm::vault
 {
-class Vault
-{
-public:
-  [[nodiscard]] std::expected<EntryId, std::errc> add(Entry entry);
-  [[nodiscard]] std::expected<void, std::errc> update(Entry entry);
-  [[nodiscard]] std::expected<void, std::errc> remove(const EntryId& id);
+  class Vault
+  {
+  public:
+    [[nodiscard]] auto add(Entry entry) -> std::expected<EntryId, std::errc>;
+    [[nodiscard]] auto update(Entry entry) -> std::expected<void, std::errc>;
+    [[nodiscard]] auto remove(const EntryId& id) -> std::expected<void, std::errc>;
 
-  [[nodiscard]] const Entry* find(const EntryId& id) const noexcept;
-  [[nodiscard]] std::vector<const Entry*> search(std::string_view text) const;
-  [[nodiscard]] std::span<const Entry> entries() const noexcept;
+    [[nodiscard]] auto find(const EntryId& id) const noexcept -> const Entry*;
+    [[nodiscard]] auto search(std::string_view text) const -> std::vector<const Entry*>;
+    [[nodiscard]] auto entries() const noexcept -> std::span<const Entry>;
 
-private:
-  Entry* find_live(const EntryId& id) noexcept;
+  private:
+    auto find_live(const EntryId& id) noexcept -> Entry*;
 
-  std::vector<Entry> entries_;
-};
+    std::vector<Entry> entries_;
+  };
 }

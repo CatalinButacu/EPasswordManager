@@ -4,7 +4,7 @@
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::expected<void, std::errc> epm::crypto::fill_random(std::span<std::byte> output) noexcept
+auto epm::crypto::fill_random(std::span<std::byte> output) noexcept -> std::expected<void, std::errc>
 {
   if (sodium_init() < 0)
   {

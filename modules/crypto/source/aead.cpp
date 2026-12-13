@@ -14,24 +14,24 @@ static_assert(epm::crypto::tag_size == crypto_aead_xchacha20poly1305_ietf_ABYTES
 
 namespace
 {
-unsigned char* as_uchar(std::byte* data) noexcept
-{
-  return reinterpret_cast<unsigned char*>(data);
+  auto as_uchar(std::byte* data) noexcept -> unsigned char*
+  {
+    return reinterpret_cast<unsigned char*>(data);
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto as_uchar(const std::byte* data) noexcept -> const unsigned char*
+  {
+    return reinterpret_cast<const unsigned char*>(data);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-const unsigned char* as_uchar(const std::byte* data) noexcept
-{
-  return reinterpret_cast<const unsigned char*>(data);
-}
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-
-std::expected<std::vector<std::byte>, std::errc> epm::crypto::seal(std::span<const std::byte> key,
-                                                                   std::span<const std::byte> plain,
-                                                                   std::span<const std::byte> associated) noexcept
+auto epm::crypto::seal(std::span<const std::byte> key, std::span<const std::byte> plain,
+                       std::span<const std::byte> associated) noexcept
+    -> std::expected<std::vector<std::byte>, std::errc>
 {
   if (key.size() != key_size)
   {
@@ -61,9 +61,8 @@ std::expected<std::vector<std::byte>, std::errc> epm::crypto::seal(std::span<con
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::expected<SecretBuffer, std::errc> epm::crypto::open(std::span<const std::byte> key,
-                                                         std::span<const std::byte> sealed,
-                                                         std::span<const std::byte> associated) noexcept
+auto epm::crypto::open(std::span<const std::byte> key, std::span<const std::byte> sealed,
+                       std::span<const std::byte> associated) noexcept -> std::expected<SecretBuffer, std::errc>
 {
   if (key.size() != key_size || sealed.size() < seal_overhead)
   {

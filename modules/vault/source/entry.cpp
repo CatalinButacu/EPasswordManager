@@ -6,10 +6,10 @@ using epm::vault::EntryId;
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::expected<EntryId, std::errc> epm::vault::new_entry_id() noexcept
+auto epm::vault::new_entry_id() noexcept -> std::expected<EntryId, std::errc>
 {
   EntryId id{};
-  return epm::crypto::fill_random(id).transform([&id] { return id; });
+  return epm::crypto::fill_random(id).transform([&id]() -> EntryId { return id; });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

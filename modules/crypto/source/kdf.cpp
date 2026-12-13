@@ -13,9 +13,8 @@ static_assert(epm::crypto::kdf_moderate.memory_kib * 1024ULL == crypto_pwhash_ME
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::expected<SecretBuffer, std::errc> epm::crypto::derive_key(std::span<const std::byte> password,
-                                                               std::span<const std::byte, salt_size> salt,
-                                                               KdfCost cost) noexcept
+auto epm::crypto::derive_key(std::span<const std::byte> password, std::span<const std::byte, salt_size> salt,
+                             KdfCost cost) noexcept -> std::expected<SecretBuffer, std::errc>
 {
   const std::size_t memory_bytes = std::size_t{cost.memory_kib} * 1024;
   if (cost.passes < crypto_pwhash_OPSLIMIT_MIN || memory_bytes < crypto_pwhash_MEMLIMIT_MIN)

@@ -2,28 +2,28 @@
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-inline std::span<std::byte> epm::crypto::SecretBuffer::bytes() noexcept
+inline auto epm::crypto::SecretBuffer::bytes() noexcept -> std::span<std::byte>
 {
   return {data_.get(), size()};
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-inline std::span<const std::byte> epm::crypto::SecretBuffer::bytes() const noexcept
+inline auto epm::crypto::SecretBuffer::bytes() const noexcept -> std::span<const std::byte>
 {
   return {data_.get(), size()};
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-inline std::size_t epm::crypto::SecretBuffer::size() const noexcept
+inline auto epm::crypto::SecretBuffer::size() const noexcept -> std::size_t
 {
   return data_ ? size_ : 0;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-inline bool epm::crypto::SecretBuffer::empty() const noexcept
+inline auto epm::crypto::SecretBuffer::empty() const noexcept -> bool
 {
   return data_ == nullptr;
 }

@@ -14,26 +14,26 @@ using epm::vault::Vault;
 
 namespace
 {
-Timestamp now() noexcept
-{
-  return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-
-bool contains(std::string_view text, std::string_view part) noexcept
-{
-  const auto same = [](char a, char b)
+  auto now() noexcept -> Timestamp
   {
-    return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-  };
-  return part.empty() || !std::ranges::search(text, part, same).empty();
-}
+    return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto contains(std::string_view text, std::string_view part) noexcept -> bool
+  {
+    const auto same = [](char a, char b) -> bool
+    {
+      return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+    };
+    return part.empty() || !std::ranges::search(text, part, same).empty();
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::expected<EntryId, std::errc> Vault::add(Entry entry)
+auto Vault::add(Entry entry) -> std::expected<EntryId, std::errc>
 {
   auto id = new_entry_id();
   if (!id)
@@ -50,7 +50,7 @@ std::expected<EntryId, std::errc> Vault::add(Entry entry)
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::expected<void, std::errc> Vault::update(Entry entry)
+auto Vault::update(Entry entry) -> std::expected<void, std::errc>
 {
   Entry* stored = find_live(entry.id);
   if (stored == nullptr)
@@ -66,7 +66,7 @@ std::expected<void, std::errc> Vault::update(Entry entry)
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::expected<void, std::errc> Vault::remove(const EntryId& id)
+auto Vault::remove(const EntryId& id) -> std::expected<void, std::errc>
 {
   Entry* stored = find_live(id);
   if (stored == nullptr)
@@ -80,7 +80,7 @@ std::expected<void, std::errc> Vault::remove(const EntryId& id)
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-const Entry* Vault::find(const EntryId& id) const noexcept
+auto Vault::find(const EntryId& id) const noexcept -> const Entry*
 {
   const auto found = std::ranges::find(entries_, id, &Entry::id);
   return found == entries_.end() ? nullptr : &*found;
@@ -88,7 +88,7 @@ const Entry* Vault::find(const EntryId& id) const noexcept
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::vector<const Entry*> Vault::search(std::string_view text) const
+auto Vault::search(std::string_view text) const -> std::vector<const Entry*>
 {
   std::vector<const Entry*> found;
   for (const Entry& entry : entries_)
@@ -103,14 +103,14 @@ std::vector<const Entry*> Vault::search(std::string_view text) const
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-std::span<const Entry> Vault::entries() const noexcept
+auto Vault::entries() const noexcept -> std::span<const Entry>
 {
   return entries_;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-Entry* Vault::find_live(const EntryId& id) noexcept
+auto Vault::find_live(const EntryId& id) noexcept -> Entry*
 {
   const auto found = std::ranges::find(entries_, id, &Entry::id);
   return found == entries_.end() || found->deleted ? nullptr : &*found;
