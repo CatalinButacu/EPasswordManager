@@ -8,6 +8,7 @@ find_package(unofficial-sodium CONFIG REQUIRED)
 
 add_library(epm_crypto STATIC
     source/init.cpp
+    source/secret_buffer.cpp
     source/version.cpp)
 add_library(epm::crypto ALIAS epm_crypto)
 
@@ -55,4 +56,8 @@ if(BUILD_TESTING)
     add_executable(epm_crypto_init_test tests/init_test.cpp)
     target_link_libraries(epm_crypto_init_test PRIVATE epm::crypto)
     add_test(NAME crypto.init COMMAND epm_crypto_init_test)
+
+    add_executable(epm_crypto_secret_buffer_test tests/secret_buffer_test.cpp)
+    target_link_libraries(epm_crypto_secret_buffer_test PRIVATE epm::crypto)
+    add_test(NAME crypto.secret_buffer COMMAND epm_crypto_secret_buffer_test)
 endif()
