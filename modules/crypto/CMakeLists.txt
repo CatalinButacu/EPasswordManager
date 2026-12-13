@@ -4,7 +4,11 @@ project(epm_crypto VERSION 0.1.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-add_library(epm_crypto STATIC src/version.cpp)
+find_package(unofficial-sodium CONFIG REQUIRED)
+
+add_library(epm_crypto STATIC
+    src/init.cpp
+    src/version.cpp)
 add_library(epm::crypto ALIAS epm_crypto)
 
 set_target_properties(epm_crypto PROPERTIES
@@ -15,6 +19,7 @@ target_include_directories(epm_crypto PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_compile_features(epm_crypto PUBLIC cxx_std_23)
+target_link_libraries(epm_crypto PRIVATE unofficial-sodium::sodium)
 
 target_compile_definitions(epm_crypto PRIVATE EPM_CRYPTO_VERSION="${PROJECT_VERSION}")
 
