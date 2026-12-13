@@ -1,0 +1,12 @@
+function(epm_add_module name version)
+    string(TOUPPER "${name}" upper_name)
+    option(EPM_${upper_name}_FROM_PACKAGE "Use an installed epm_${name} package instead of modules/${name}" OFF)
+
+    if(EPM_${upper_name}_FROM_PACKAGE)
+        find_package(epm_${name} ${version} REQUIRED)
+        message(STATUS "epm_${name}: package ${epm_${name}_VERSION} from ${epm_${name}_DIR}")
+    else()
+        add_subdirectory(modules/${name})
+        message(STATUS "epm_${name}: source modules/${name}")
+    endif()
+endfunction()
