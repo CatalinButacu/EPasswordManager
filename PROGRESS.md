@@ -70,6 +70,13 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] t. crypto: `SecretText` = `std::vector<char, WipingAllocator<char>>` (wipes on every free; cheap per entry, not swap-locked).
 - [x] u. vault module: `Entry` (plain struct; password + notes are SecretText; id 16 random bytes; created/changed/deleted for sync), `new_entry_id()`. 7/7 tests Debug + Release.
 - [x] v. vault: `Vault` (add, update, remove as tombstone with content cleared, find by id, case-insensitive search over title/username/url, entries()). 8/8 tests Debug + Release. Out-of-memory from std containers propagates as std::bad_alloc (simplest).
+- [x] y. Teacher mode (owner teaches, the student asks until instructions are clear). Trailing return types everywhere incl. main and lambdas; namespace bodies indented; clang-tidy 22.1.8 in `.venv` via `scripts/tidy.ps1` (clean). Commits 4bdcc91, 8d75a0c.
+- [x] z1. Rule: never join 2+ calls with an operator in one statement. Library code fixed (879bfbf).
+- [ ] z2. Same rule in tests (~60 lines `check(a) && check(b)`). Proposal waiting: switch tests to Catch2.
+- [ ] z3. `inline namespace v0` in every module (owner 2a).
+- [ ] z4. C++20 modules for crypto + vault (owner 1a). Done = crypto compiles as module into .lib, exports version, vault imports and uses it, tests pass. Known: Xcode generator has no module support; CMake 4.3 has no `import std`.
+- [ ] z5. LTO in Release, measure sizes before/after (owner 4a).
+- [ ] Open question to owner: concepts / compile-time formats - which (a format_string, b concepts with requires, c consteval)?
 - [ ] w. vault: entry serialization format inside the encrypted body (decide: library vs own format)
 - [ ] x. vault: `VaultFile` (create, open, save; header as associated data; temp file + rename)
 - [ ] Open: rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
