@@ -1,0 +1,56 @@
+# Design 06 — Autofill and unique passwords
+
+Status: **draft, waiting for owner approval**
+Date: 2026-12-13
+
+## 1. Goal
+
+- Detect the website or app the user is on. No GPS or location is used.
+- Offer the matching login and fill it.
+- Offer a new unique password on sign-up and password-change forms.
+- Every new password is unique.
+
+## 2. Matching (shared, in `core/`)
+
+- A website matches only on its registrable domain (for example `bank.com`), using the Public Suffix List.
+- An Android app matches on its package name and signing certificate.
+- No match means no fill. This blocks lookalike phishing sites (`bank-login.com` does not match `bank.com`).
+
+Why: exact matching is the main anti-phishing protection a password manager gives.
+
+## 3. Android: Autofill service
+
+- The app registers an Android Autofill service. The user picks it once in system settings.
+- Android gives the service the app package and, in browsers, the web domain.
+- Chrome supports third-party autofill services natively (Chrome 135+). The user enables "Autofill using another service" in Chrome settings once.
+- The service is a small Java/Kotlin class in `platform/android/`. It calls `core/` for matching and decryption.
+
+## 4. Windows: browser extension + local app
+
+- Windows has no system autofill for browsers. A browser extension is needed. Extensions are written in JavaScript, not C++.
+- The extension talks to the desktop app over Native Messaging (stdin/stdout, JSON). The host is registered per user under `HKCU`. No admin needed.
+- The extension holds no passwords. It asks the desktop app, which must be unlocked.
+- Install limits (developer.chrome.com, checked):
+  - Chrome and Edge on Windows: extensions must come from the Chrome Web Store (or the Edge store), or be loaded unpacked in developer mode.
+  - Firefox: Mozilla signs unlisted add-ons for self-distribution.
+- Fallback without an extension: "auto-type" (the app types the username and password into the active window, matched on window title). Weaker against phishing. Optional.
+
+## 5. Unique passwords
+
+- The generator uses libsodium random numbers. Default: 20 characters, all character classes. Passphrase option.
+- On save, `core/` checks the new password against all others in the vault. A reused password is blocked by default (override needs a confirm).
+- The report (D4) lists all old reused passwords, so the user can change them one by one.
+- On a sign-up or change-password form, the app offers a generated password and saves it after submit.
+
+## 6. Open points
+
+- Which browser the owner uses on Windows. This decides the extension store.
+- Passkeys (Android Credential Manager): later design.
+
+## Sources (checked 2026-12-13)
+
+- https://android-developers.googleblog.com/2024/10/chrome-3p-autofill-services.html (checked)
+- https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions (checked)
+- https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging (checked)
+- https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/ (checked, cost to verify)
+- Public Suffix List: https://publicsuffix.org/ (to verify)

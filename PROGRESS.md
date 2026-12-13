@@ -1,0 +1,70 @@
+# EPasswordManager — plan and progress
+
+## What we build
+
+An open-source password manager.
+
+- C++ core, CMake, Qt for the screens.
+- Now: Windows and Android. Next year (after the Mac): macOS and iPad.
+- Everything stays in this folder. Tools go in `tools/` and `.venv/` (git-ignored).
+
+## How each milestone runs
+
+1. Design: I write a short design doc. You approve it.
+2. Build: I build it in small steps. One commit for each step.
+3. Test: automatic tests pass. I report the output.
+4. Your check: you try it. Then the milestone is done.
+
+## Milestones
+
+Each milestone gives you something you can use.
+
+| #   | Milestone    | What you get                                                                            | Design doc    | Status                |
+| --- | ------------ | --------------------------------------------------------------------------------------- | ------------- | --------------------- |
+| M0  | Tools ready  | A "hello" app runs on your PC and your phone                                            | 01 (approved) | next, waiting your OK |
+| M1  | Vault core   | A PC command-line tool: create vault, add, find, generate unique password               | 02 (to write) | —                     |
+| M2  | Windows app  | Desktop window: unlock, list, search, add, edit, health report (weak, reused, breached) | 04 (to write) | —                     |
+| M3  | Android app  | Same app on your phone, fingerprint unlock                                              | —             | —                     |
+| M4  | Sync         | PC and phone stay in sync, automatically, encrypted                                     | 03 (to write) | —                     |
+| M5  | Autofill     | Phone fills logins in apps and Chrome; PC fills logins through a browser extension      | 06 (draft)    | —                     |
+| M6  | Release      | Windows installer, signed APK, automatic signed updates                                 | 05 (draft)    | —                     |
+| M7  | Mac and iPad | Next year, after the Mac                                                                | 01 (approved) | later                 |
+
+## M0 steps (Tools ready)
+
+Windows tools: VS Build Tools 2026 (CMake 4.3.1, Ninja 1.13.2, MSVC 14.52, vcpkg). Approved 2026-12-13.
+
+- [x] 1. Add `.gitignore` (tools/, .venv/, build/)
+- [x] 2. Create `.venv/` with aqtinstall only (downloads Qt). aqtinstall 3.3.0.
+- [x] 3. Qt for Windows: use existing Qt 6.8.0 LTS at `C:\dev\qt\6.8.0\6.8.0\msvc2022_64` (owner choice B, 2026-12-13). Exception to "all local", like VS.
+- [ ] 4. Add `tools/env.ps1` (VS dev shell + Qt path, this shell only)
+- [ ] 5. Write CMake layout + hello app (CMakeLists.txt, CMakePresets.json, main.cpp, Main.qml)
+- [ ] 6. Build and run on Windows (debug + release)
+- [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
+- [ ] 8. Build and run on the phone over USB (ADB)
+- [ ] 9. Measure idle CPU on PC and battery on phone
+
+Done when: the same app opens on your PC and your phone.
+
+## Decisions
+
+| Decision                                                                                      | Answer                             | Needed by |
+| --------------------------------------------------------------------------------------------- | ---------------------------------- | --------- |
+| Screens toolkit                                                                               | Qt/QML (approved in 01)            | —         |
+| Platforms now                                                                                 | Windows + Android (approved in 01) | —         |
+| Sync place: cloud folder, WebDAV, or home Wi-Fi                                               | open                               | M4        |
+| Sync events: pull on device events first; cloud push (ntfy/UnifiedPush or FCM) optional later | proposed 2026-12-13                | M4        |
+| Your browser on Windows                                                                       | open                               | M5        |
+| Where releases and updates are stored                                                         | open                               | M6        |
+| License: GPL-3 or MIT                                                                         | open                               | M6        |
+
+## Known limits
+
+- Mac and iPad builds need Xcode on a Mac. Xcode cannot live in this folder.
+- iPad with a free Apple ID: reinstall every 7 days (AltServer can automate it).
+- Email breach lookup needs a paid HIBP key. Optional.
+- Chrome and Edge on Windows install extensions only from their stores (or developer mode).
+
+## Next step
+
+- Wait for owner OK to start M0.
