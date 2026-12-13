@@ -41,7 +41,7 @@ namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-int main()
+auto main() -> int
 {
   measure("interactive", epm::crypto::kdf_interactive);
   measure("64MiB x4", KdfCost{4, 64 * 1024});

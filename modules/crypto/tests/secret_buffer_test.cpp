@@ -74,7 +74,7 @@ namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-int main()
+auto main() -> int
 {
   const bool ok = allocates_zeroed_memory() && zero_size_is_empty() && move_transfers_ownership();
   return ok ? 0 : 1;

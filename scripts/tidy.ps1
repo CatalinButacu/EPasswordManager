@@ -1,8 +1,8 @@
 param([switch]$Fix)
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$clangTidy = (Get-Command clang-tidy -ErrorAction SilentlyContinue).Source
-if (-not $clangTidy) { throw 'clang-tidy not found. Run scripts\env.ps1 first.' }
+$clangTidy = Join-Path $projectRoot '.venv\Scripts\clang-tidy.exe'
+if (-not (Test-Path $clangTidy)) { throw 'clang-tidy not found. Run: .venv\Scripts\python -m pip install clang-tidy==22.1.8' }
 
 $buildDir = Join-Path $projectRoot 'build\windows\Debug'
 if (-not (Test-Path (Join-Path $buildDir 'compile_commands.json'))) {

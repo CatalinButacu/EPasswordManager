@@ -47,7 +47,7 @@ namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-int main()
+auto main() -> int
 {
   const bool ok = wipe_zeroes_memory() && secret_text_holds_and_grows();
   return ok ? 0 : 1;

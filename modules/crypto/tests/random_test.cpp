@@ -43,7 +43,7 @@ namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-int main()
+auto main() -> int
 {
   const bool ok = fills_with_different_values() && accepts_empty_output();
   return ok ? 0 : 1;

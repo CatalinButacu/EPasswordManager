@@ -120,7 +120,7 @@ namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-int main()
+auto main() -> int
 {
   const bool ok = round_trip() && empty_plaintext_round_trip() && same_input_seals_differently() &&
                   rejects_wrong_key_and_tampering();

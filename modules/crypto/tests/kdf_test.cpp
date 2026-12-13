@@ -71,7 +71,7 @@ namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-int main()
+auto main() -> int
 {
   const bool ok = same_input_gives_same_key() && different_input_gives_different_key() && rejects_too_low_cost();
   return ok ? 0 : 1;

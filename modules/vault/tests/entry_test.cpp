@@ -52,7 +52,7 @@ namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-int main()
+auto main() -> int
 {
   const bool ok = new_entry_has_defaults() && ids_are_random();
   return ok ? 0 : 1;

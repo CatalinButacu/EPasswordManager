@@ -2,7 +2,7 @@
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-int main()
+auto main() -> int
 {
   const bool first = epm::crypto::initialize();
   const bool second = epm::crypto::initialize();

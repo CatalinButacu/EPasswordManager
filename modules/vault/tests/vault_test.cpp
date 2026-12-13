@@ -86,7 +86,7 @@ namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-int main()
+auto main() -> int
 {
   const bool ok = add_and_find() && update_keeps_created() && remove_leaves_tombstone() && search_ignores_case();
   return ok ? 0 : 1;
