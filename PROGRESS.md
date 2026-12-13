@@ -62,8 +62,8 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - Finding: sodium_malloc costs 3-4 extra pages per allocation (libsodium docs). Use few large secret buffers (key, decrypted vault body), not one per entry password.
 - [x] p. Code style (owner choice B): 2 spaces, no tabs, 120 columns, braces on own line (Allman), namespace bodies indented. `.clang-format` + `.editorconfig`; `scripts/format.ps1` (clang-format 19.1.5 from VS 2022). CMake and PowerShell also 2 spaces.
 - [x] q. Style: namespace bodies not indented, `.cpp` without namespace blocks, `// ---` separators, errors are `std::errc`, SecretBuffer uses `unique_ptr` + sodium deleter (rule of zero).
-- [ ] r. crypto: report memory-lock failure in SecretBuffer (security gap 4)
-- [ ] o1. crypto: `fill_random`
+- [x] r. Memory-lock flag dropped (owner: overengineered; flipping it gains an attacker nothing). Swap protection stays best effort inside sodium_malloc.
+- [x] o1. crypto: `fill_random` (randombytes_buf). 4/4 tests Debug + Release.
 - [ ] o2. crypto: `derive_key` (Argon2id)
 - [ ] o3. crypto: `seal` / `open` (XChaCha20-Poly1305 with header as associated data)
 - [ ] Open: rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
@@ -75,7 +75,7 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 | S1  | Vault file stolen             | Argon2id key + XChaCha20-Poly1305                             | MVP           | open   |
 | S2  | Offline guessing              | Argon2id cost; master password strength check                 | MVP           | open   |
 | S3  | File tampering                | AEAD over header + body; any change fails                     | MVP           | open   |
-| S4  | Memory, swap, dumps           | SecretBuffer (guard pages, lock, wipe); lock failure reported | MVP           | partly |
+| S4  | Memory, swap, dumps           | SecretBuffer (guard pages, best-effort lock, wipe on free) | MVP           | partly |
 | S5  | Master password in Qt strings | minimize copies; wipe input buffers                           | MVP (screens) | open   |
 | S6  | Clipboard snooping            | auto-clear; exclude from clipboard history (to verify)        | MVP           | open   |
 | S7  | Malware on unlocked PC        | auto-lock (limit of all managers)                             | MVP           | open   |
