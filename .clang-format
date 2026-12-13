@@ -26,6 +26,7 @@ KeepEmptyLines:
 MaxEmptyLinesToKeep: 1
 SortIncludes: CaseSensitive
 IncludeBlocks: Regroup
+MainIncludeChar: Any
 IncludeCategories:
   - Regex: '^<epm/'
     Priority: 1

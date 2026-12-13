@@ -13,15 +13,13 @@ epm_module(crypto
     source/random.cpp
     source/secret_buffer.cpp
     source/secret_text.cpp
-    source/version.cpp
   TESTS
     tests/aead_test.cpp
     tests/init_test.cpp
     tests/kdf_test.cpp
     tests/random_test.cpp
     tests/secret_buffer_test.cpp
-    tests/secret_text_test.cpp
-    tests/version_test.cpp)
+    tests/secret_text_test.cpp)
 target_link_libraries(epm_crypto PRIVATE unofficial-sodium::sodium)
 
 if(BUILD_TESTING)

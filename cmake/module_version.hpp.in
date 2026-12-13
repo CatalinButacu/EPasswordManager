@@ -1,0 +1,8 @@
+#pragma once
+
+#include <string_view>
+
+namespace epm::@name@
+{
+inline constexpr std::string_view version = "@PROJECT_VERSION@";
+}
