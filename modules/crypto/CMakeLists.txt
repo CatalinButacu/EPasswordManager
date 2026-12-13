@@ -8,3 +8,11 @@ target_include_directories(epm_crypto PUBLIC include)
 target_compile_features(epm_crypto PUBLIC cxx_std_23)
 
 target_compile_definitions(epm_crypto PRIVATE EPM_CRYPTO_VERSION="${PROJECT_VERSION}")
+
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+endif()
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
