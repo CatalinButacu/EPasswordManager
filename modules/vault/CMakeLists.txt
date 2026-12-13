@@ -10,6 +10,8 @@ endif()
 epm_module(vault
   SOURCES
     source/entry.cpp
+    source/vault.cpp
   TESTS
-    tests/entry_test.cpp)
+    tests/entry_test.cpp
+    tests/vault_test.cpp)
 target_link_libraries(epm_vault PUBLIC epm::crypto)

@@ -69,7 +69,7 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] s. CMake: shared `epm_module(name SOURCES ... TESTS ...)` in `cmake/EpmModule.cmake` (library, alias, C++23, install, package, tests). Module version is a generated `constexpr` header (`epm/<name>/version.hpp`).
 - [x] t. crypto: `SecretText` = `std::vector<char, WipingAllocator<char>>` (wipes on every free; cheap per entry, not swap-locked).
 - [x] u. vault module: `Entry` (plain struct; password + notes are SecretText; id 16 random bytes; created/changed/deleted for sync), `new_entry_id()`. 7/7 tests Debug + Release.
-- [ ] v. vault: `Vault` (add, update, remove, find)
+- [x] v. vault: `Vault` (add, update, remove as tombstone with content cleared, find by id, case-insensitive search over title/username/url, entries()). 8/8 tests Debug + Release. Out-of-memory from std containers propagates as std::bad_alloc (simplest).
 - [ ] w. vault: entry serialization format inside the encrypted body (decide: library vs own format)
 - [ ] x. vault: `VaultFile` (create, open, save; header as associated data; temp file + rename)
 - [ ] Open: rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
