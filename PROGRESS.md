@@ -61,8 +61,31 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] n. crypto: `Error`, `SecretBuffer` (sodium_malloc, zeroed, move-only). 3/3 tests Debug + Release.
 - Finding: sodium_malloc costs 3-4 extra pages per allocation (libsodium docs). Use few large secret buffers (key, decrypted vault body), not one per entry password.
 - [x] p. Code style (owner choice B): 2 spaces, no tabs, 120 columns, braces on own line (Allman), namespace bodies indented. `.clang-format` + `.editorconfig`; `scripts/format.ps1` (clang-format 19.1.5 from VS 2022). CMake and PowerShell also 2 spaces.
-- [ ] o. crypto: `random_bytes`, then `derive_key`, then `seal`/`open`
-- [ ] Open: strip comments from `tools/env.ps1`? Rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
+- [x] q. Style: namespace bodies not indented, `.cpp` without namespace blocks, `// ---` separators, errors are `std::errc`, SecretBuffer uses `unique_ptr` + sodium deleter (rule of zero).
+- [ ] r. crypto: report memory-lock failure in SecretBuffer (security gap 4)
+- [ ] o1. crypto: `fill_random`
+- [ ] o2. crypto: `derive_key` (Argon2id)
+- [ ] o3. crypto: `seal` / `open` (XChaCha20-Poly1305 with header as associated data)
+- [ ] Open: rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
+
+## Security checklist (tick only when a test proves it)
+
+| #   | Threat                        | Protection                                                    | Milestone     | Status |
+| --- | ----------------------------- | ------------------------------------------------------------- | ------------- | ------ |
+| S1  | Vault file stolen             | Argon2id key + XChaCha20-Poly1305                             | MVP           | open   |
+| S2  | Offline guessing              | Argon2id cost; master password strength check                 | MVP           | open   |
+| S3  | File tampering                | AEAD over header + body; any change fails                     | MVP           | open   |
+| S4  | Memory, swap, dumps           | SecretBuffer (guard pages, lock, wipe); lock failure reported | MVP           | partly |
+| S5  | Master password in Qt strings | minimize copies; wipe input buffers                           | MVP (screens) | open   |
+| S6  | Clipboard snooping            | auto-clear; exclude from clipboard history (to verify)        | MVP           | open   |
+| S7  | Malware on unlocked PC        | auto-lock (limit of all managers)                             | MVP           | open   |
+| S8  | Sync server compromised       | server sees only ciphertext                                   | M4            | open   |
+| S9  | Fake update                   | signed updates                                                | M6            | open   |
+| S10 | Supply chain                  | one library, frozen vcpkg baseline                            | now           | done   |
+| S11 | Phishing                      | exact domain match                                            | M5            | open   |
+| S12 | Own bugs                      | tests; AddressSanitizer; fuzz file reader; outside review     | ongoing       | partly |
+| S13 | Data loss                     | temp file + rename; export / backup; recovery kit             | MVP           | open   |
+
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
 - [ ] 8. Build and run on the phone over USB (ADB)
 - [ ] 9. Measure idle CPU on PC and battery on phone
