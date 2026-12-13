@@ -1,19 +1,13 @@
-# Local toolchain (never committed)
 .venv/
-tools/*
-!tools/env.ps1
-
-# Build output
+tools/
 build/
 out/
 
-# Secrets (never committed)
 *.keystore
 *.jks
 *.key
 minisign.key
 
-# Editor files
 .vs/
 .vscode/
 *.user
