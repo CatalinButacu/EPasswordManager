@@ -7,8 +7,8 @@ include(CMakePackageConfigHelpers)
 find_package(unofficial-sodium CONFIG REQUIRED)
 
 add_library(epm_crypto STATIC
-    src/init.cpp
-    src/version.cpp)
+    source/init.cpp
+    source/version.cpp)
 add_library(epm::crypto ALIAS epm_crypto)
 
 set_target_properties(epm_crypto PROPERTIES
@@ -32,7 +32,7 @@ install(EXPORT epm_crypto_targets
     FILE epm_cryptoTargets.cmake
     DESTINATION ${epm_crypto_cmake_dir})
 
-configure_package_config_file(cmake/epm_cryptoConfig.cmake.in
+configure_package_config_file(package.cmake.in
     ${CMAKE_CURRENT_BINARY_DIR}/epm_cryptoConfig.cmake
     INSTALL_DESTINATION ${epm_crypto_cmake_dir})
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/epm_cryptoConfigVersion.cmake
@@ -47,5 +47,12 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 
 if(BUILD_TESTING)
-    add_subdirectory(tests)
+    add_executable(epm_crypto_version_test tests/version_test.cpp)
+    target_link_libraries(epm_crypto_version_test PRIVATE epm::crypto)
+    target_compile_definitions(epm_crypto_version_test PRIVATE EPM_CRYPTO_EXPECTED_VERSION="${PROJECT_VERSION}")
+    add_test(NAME crypto.version COMMAND epm_crypto_version_test)
+
+    add_executable(epm_crypto_init_test tests/init_test.cpp)
+    target_link_libraries(epm_crypto_init_test PRIVATE epm::crypto)
+    add_test(NAME crypto.init COMMAND epm_crypto_init_test)
 endif()
