@@ -60,6 +60,7 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] m. Module logic + MVP approved: crypto -> vault -> health(generator) -> apps/epm, portable ZIP first. Templates only for small helpers; module APIs are plain functions; std::expected errors; secrets only in SecretBuffer.
 - [x] n. crypto: `Error`, `SecretBuffer` (sodium_malloc, zeroed, move-only). 3/3 tests Debug + Release.
 - Finding: sodium_malloc costs 3-4 extra pages per allocation (libsodium docs). Use few large secret buffers (key, decrypted vault body), not one per entry password.
+- [x] p. Code style (owner choice B): 2 spaces, no tabs, 120 columns, braces on own line (Allman), namespace bodies indented. `.clang-format` + `.editorconfig`; `scripts/format.ps1` (clang-format 19.1.5 from VS 2022). CMake and PowerShell also 2 spaces.
 - [ ] o. crypto: `random_bytes`, then `derive_key`, then `seal`/`open`
 - [ ] Open: strip comments from `tools/env.ps1`? Rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`

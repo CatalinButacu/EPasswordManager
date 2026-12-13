@@ -2,8 +2,8 @@ $vsInstaller = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Insta
 $vswhere = Join-Path $vsInstaller 'vswhere.exe'
 if ($env:PATH -notlike "*$vsInstaller*") { $env:PATH = "$vsInstaller;$env:PATH" }
 $vsPath = & $vswhere -products * -version '[18.0,19.0)' `
-    -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath |
-    Select-Object -First 1
+  -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath |
+  Select-Object -First 1
 if (-not $vsPath) { throw 'VS Build Tools 2026 (version 18) with C++ tools not found.' }
 
 Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
@@ -11,9 +11,12 @@ Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -Arch amd64 -Host
 
 if (-not $env:EPM_QT_DESKTOP) { $env:EPM_QT_DESKTOP = 'C:\dev\qt\6.8.0\6.8.0\msvc2022_64' }
 if (-not (Test-Path (Join-Path $env:EPM_QT_DESKTOP 'lib\cmake\Qt6\Qt6Config.cmake'))) {
-    throw "Qt kit not found at $env:EPM_QT_DESKTOP"
+  throw "Qt kit not found at $env:EPM_QT_DESKTOP"
 }
 $env:PATH = (Join-Path $env:EPM_QT_DESKTOP 'bin') + ';' + $env:PATH
+
+$llvmBin = & $vswhere -products * -find 'VC\Tools\Llvm\bin\clang-format.exe' | Select-Object -First 1
+if ($llvmBin) { $env:PATH = (Split-Path -Parent $llvmBin) + ';' + $env:PATH }
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $env:VCPKG_DEFAULT_BINARY_CACHE = Join-Path $projectRoot 'tools\vcpkg\cache'
