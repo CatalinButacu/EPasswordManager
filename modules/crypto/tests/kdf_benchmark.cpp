@@ -44,6 +44,9 @@ void measure(std::string_view name, KdfCost cost)
 int main()
 {
   measure("interactive", epm::crypto::kdf_interactive);
+  measure("64MiB x4", KdfCost{4, 64 * 1024});
+  measure("64MiB x6", KdfCost{6, 64 * 1024});
+  measure("64MiB x8", KdfCost{8, 64 * 1024});
   measure("moderate", epm::crypto::kdf_moderate);
 }
 
