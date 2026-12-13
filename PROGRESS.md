@@ -46,13 +46,14 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 
 - [x] a. Root `CMakeLists.txt` (2 lines)
 - [x] b. `modules/crypto`: project, `version.hpp`, `version.cpp`, library target
-- [ ] c. crypto: C++20 requirement, build alone
-- [ ] d. crypto: tests (CTest), only when built alone or with BUILD_TESTING
-- [ ] e. crypto: install rules + versioned package (`find_package(epm_crypto 0.1)`)
-- [ ] f. Root: add modules, per-module switch "from source" or "from installed package"
-- [ ] g. Root presets (Windows debug/release; Android untested), use VS Ninja
-- [ ] h. Verify: install crypto 0.1.0 as package, build against it, reject a wrong version
+- [x] c. crypto: C++23 requirement (owner wants newest; `cxx_std_26` not known to CMake 4.3 for MSVC). MSVC gets `/std:c++latest`.
+- [x] d. crypto: tests (CTest), only when built alone or with BUILD_TESTING. 1/1 passed.
+- [x] e. crypto: install rules + versioned package. Debug (`d` suffix) and Release side by side in `out/packages/epm_crypto/0.1.0`. Compatibility: SameMinorVersion.
+- [x] f. Root: `epm_add_module(crypto 0.1)`, switch `EPM_CRYPTO_FROM_PACKAGE`. Source and package modes both configure.
+- [x] g. Root presets (Windows debug/release workflows pass; Android untested). Ninja now from VS Build Tools 2026.
+- [x] h. Verified with an outside consumer: asks 0.1 -> runs "crypto 0.1.0" (Debug + Release); asks 0.2 or 1.0 -> rejected.
 - [ ] i. Next (owner decision): libsodium via vcpkg
+- [ ] Open: strip comments from `tools/env.ps1`? Rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
 - [ ] 8. Build and run on the phone over USB (ADB)
 - [ ] 9. Measure idle CPU on PC and battery on phone
