@@ -4,5 +4,5 @@
 
 namespace epm::crypto
 {
-  std::string_view version() noexcept;
+std::string_view version() noexcept;
 }

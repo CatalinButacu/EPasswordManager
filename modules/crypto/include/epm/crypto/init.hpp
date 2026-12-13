@@ -2,5 +2,5 @@
 
 namespace epm::crypto
 {
-  [[nodiscard]] bool initialize() noexcept;
+[[nodiscard]] bool initialize() noexcept;
 }

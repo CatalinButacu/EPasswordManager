@@ -2,10 +2,7 @@
 
 #include <sodium.h>
 
-namespace epm::crypto
+bool epm::crypto::initialize() noexcept
 {
-  bool initialize() noexcept
-  {
-    return sodium_init() >= 0;
-  }
+  return sodium_init() >= 0;
 }
