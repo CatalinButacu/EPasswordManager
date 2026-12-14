@@ -23,6 +23,13 @@ qt_add_qml_module(epm_app
     qml/UnlockPage.qml)
 target_link_libraries(epm_app PRIVATE epm_app_core Qt6::Quick Qt6::QuickControls2)
 
+install(TARGETS epm_app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT app)
+qt_generate_deploy_qml_app_script(TARGET epm_app OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)
+install(SCRIPT ${deploy_script} COMPONENT app)
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT app)
+include(InstallRequiredSystemLibraries)
+
 if(BUILD_TESTING)
   find_package(Catch2 3 CONFIG REQUIRED)
   include(Catch)
