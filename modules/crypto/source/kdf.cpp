@@ -6,6 +6,8 @@ using epm::crypto::KdfCost;
 using epm::crypto::SecretBuffer;
 
 static_assert(epm::crypto::salt_size == crypto_pwhash_SALTBYTES);
+static_assert(epm::crypto::kdf_min_passes == crypto_pwhash_OPSLIMIT_MIN);
+static_assert(epm::crypto::kdf_min_memory_kib * 1024ULL == crypto_pwhash_MEMLIMIT_MIN);
 static_assert(epm::crypto::kdf_interactive.passes == crypto_pwhash_OPSLIMIT_INTERACTIVE);
 static_assert(epm::crypto::kdf_interactive.memory_kib * 1024ULL == crypto_pwhash_MEMLIMIT_INTERACTIVE);
 static_assert(epm::crypto::kdf_moderate.passes == crypto_pwhash_OPSLIMIT_MODERATE);
@@ -16,11 +18,11 @@ static_assert(epm::crypto::kdf_moderate.memory_kib * 1024ULL == crypto_pwhash_ME
 auto epm::crypto::derive_key(std::span<const std::byte> password, std::span<const std::byte, salt_size> salt,
                              KdfCost cost) noexcept -> std::expected<SecretBuffer, std::errc>
 {
-  const std::size_t memory_bytes = std::size_t{cost.memory_kib} * 1024;
-  if (cost.passes < crypto_pwhash_OPSLIMIT_MIN || memory_bytes < crypto_pwhash_MEMLIMIT_MIN)
+  if (!is_valid(cost))
   {
     return std::unexpected(std::errc::invalid_argument);
   }
+  const std::size_t memory_bytes = std::size_t{cost.memory_kib} * 1024;
 
   auto key = SecretBuffer::allocate(key_size);
   if (!key)

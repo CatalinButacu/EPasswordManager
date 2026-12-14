@@ -15,6 +15,12 @@ using epm::crypto::salt_size;
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+static_assert(epm::crypto::is_valid(epm::crypto::kdf_default));
+static_assert(!epm::crypto::is_valid(KdfCost{0, 8}));
+static_assert(!epm::crypto::is_valid(KdfCost{1, 7}));
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 namespace
 {
   constexpr KdfCost fast_cost{1, 8};

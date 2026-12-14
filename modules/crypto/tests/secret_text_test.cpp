@@ -2,11 +2,37 @@
 
 #include <algorithm>
 #include <array>
+#include <list>
+#include <string>
 #include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 
 using epm::crypto::SecretText;
+using epm::crypto::Wipeable;
+using epm::crypto::WipeableRange;
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+static_assert(Wipeable<char>);
+static_assert(!Wipeable<std::string>);
+static_assert(WipeableRange<std::array<int, 4>>);
+static_assert(WipeableRange<SecretText>);
+static_assert(!WipeableRange<std::list<char>>);
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("wipe range zeroes every element")
+{
+  std::array<int, 4> data{1, 2, 3, 4};
+  epm::crypto::wipe(data);
+
+  const auto is_zero = [](int value) -> bool
+  {
+    return value == 0;
+  };
+  CHECK(std::ranges::all_of(data, is_zero));
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 

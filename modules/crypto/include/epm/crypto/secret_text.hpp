@@ -1,20 +1,25 @@
 #pragma once
 
+#include <epm/crypto/concepts.hpp>
+
 #include <cstddef>
 #include <memory>
 #include <vector>
 
 namespace epm::crypto
 {
-  void wipe(void* data, std::size_t size) noexcept;
+  auto wipe(void* data, std::size_t size) noexcept -> void;
 
-  template <typename T>
+  template <WipeableRange R>
+  auto wipe(R& range) noexcept -> void;
+
+  template <Wipeable T>
   struct WipingAllocator : std::allocator<T>
   {
     using value_type = T;
     using std::allocator<T>::allocator;
 
-    void deallocate(T* data, std::size_t count) noexcept;
+    auto deallocate(T* data, std::size_t count) noexcept -> void;
   };
 
   using SecretText = std::vector<char, WipingAllocator<char>>;
