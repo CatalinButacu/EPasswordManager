@@ -8,6 +8,7 @@ module;
 #include <new>
 #include <span>
 #include <system_error>
+#include <vector>
 
 module epm.crypto;
 

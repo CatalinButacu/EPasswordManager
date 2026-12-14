@@ -1,6 +1,7 @@
 // AEAD: Authenticated Encryption with Associated Data
 #include <algorithm>
 #include <cstddef>
+#include <expected>
 #include <span>
 #include <string_view>
 #include <system_error>
