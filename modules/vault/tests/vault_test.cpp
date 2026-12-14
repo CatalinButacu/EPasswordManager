@@ -1,8 +1,9 @@
 #include <epm/vault/vault.hpp>
 
-#include <print>
 #include <string_view>
 #include <system_error>
+
+#include <catch2/catch_test_macros.hpp>
 
 using epm::vault::Entry;
 using epm::vault::Vault;
@@ -11,85 +12,76 @@ using epm::vault::Vault;
 
 namespace
 {
-  auto check(bool condition, const char* name) -> bool
-  {
-    if (!condition)
-    {
-      std::println("FAIL: {}", name);
-    }
-    return condition;
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
   auto secret(std::string_view text) -> epm::crypto::SecretText
   {
     return {text.begin(), text.end()};
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto add_and_find() -> bool
-  {
-    Vault vault;
-    auto id = vault.add(Entry{.title = "Bank", .username = "me", .password = secret("pw")});
-    const Entry* entry = id ? vault.find(*id) : nullptr;
-    return check(entry != nullptr, "added entry found") && check(entry->title == "Bank", "title kept") &&
-           check(entry->created.time_since_epoch().count() > 0, "created set") &&
-           check(entry->changed == entry->created, "changed equals created");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto update_keeps_created() -> bool
-  {
-    Vault vault;
-    auto id = vault.add(Entry{.title = "Bank"});
-    Entry changed = Entry{.id = *id, .title = "My Bank"};
-    const bool updated = vault.update(std::move(changed)).has_value();
-    const Entry* entry = vault.find(*id);
-    auto unknown = vault.update(Entry{.title = "nobody"});
-    return check(updated, "update succeeds") && check(entry->title == "My Bank", "title changed") &&
-           check(entry->created.time_since_epoch().count() > 0, "created kept") &&
-           check(!unknown && unknown.error() == std::errc::invalid_argument, "unknown id rejected");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto remove_leaves_tombstone() -> bool
-  {
-    Vault vault;
-    auto id = vault.add(Entry{.title = "Bank", .password = secret("pw")});
-    const bool removed = vault.remove(*id).has_value();
-    const Entry* entry = vault.find(*id);
-    return check(removed, "remove succeeds") && check(entry->deleted, "marked deleted") &&
-           check(entry->title.empty() && entry->password.empty(), "content cleared") &&
-           check(vault.search("").empty(), "deleted not in search") &&
-           check(!vault.remove(*id), "second remove rejected") &&
-           check(!vault.update(Entry{.id = *id}), "update of deleted rejected");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto search_ignores_case() -> bool
-  {
-    Vault vault;
-    (void)vault.add(Entry{.title = "Bank", .url = "https://bank.example"});
-    (void)vault.add(Entry{.title = "Mail", .username = "Me@Mail.example"});
-    return check(vault.search("BANK").size() == 1, "title match") &&
-           check(vault.search("me@mail").size() == 1, "username match") &&
-           check(vault.search("example").size() == 2, "url and username match") &&
-           check(vault.search("").size() == 2, "empty query lists all") &&
-           check(vault.search("zzz").empty(), "no match");
   }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto main() -> int
+TEST_CASE("add then find")
 {
-  const bool ok = add_and_find() && update_keeps_created() && remove_leaves_tombstone() && search_ignores_case();
-  return ok ? 0 : 1;
+  Vault vault;
+  const auto id = vault.add(Entry{.title = "Bank", .username = "me", .password = secret("pw")});
+  REQUIRE(id.has_value());
+
+  const Entry* entry = vault.find(*id);
+  REQUIRE(entry != nullptr);
+  CHECK(entry->title == "Bank");
+  CHECK(entry->created.time_since_epoch().count() > 0);
+  CHECK(entry->changed == entry->created);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("update keeps created time")
+{
+  Vault vault;
+  const auto id = vault.add(Entry{.title = "Bank"});
+  REQUIRE(id.has_value());
+  REQUIRE(vault.update(Entry{.id = *id, .title = "My Bank"}).has_value());
+
+  const Entry* entry = vault.find(*id);
+  REQUIRE(entry != nullptr);
+  CHECK(entry->title == "My Bank");
+  CHECK(entry->created.time_since_epoch().count() > 0);
+
+  const auto invalid_argument = std::unexpected(std::errc::invalid_argument);
+  CHECK(vault.update(Entry{.title = "nobody"}) == invalid_argument);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("remove leaves a cleared tombstone")
+{
+  Vault vault;
+  const auto id = vault.add(Entry{.title = "Bank", .password = secret("pw")});
+  REQUIRE(id.has_value());
+  REQUIRE(vault.remove(*id).has_value());
+
+  const Entry* entry = vault.find(*id);
+  REQUIRE(entry != nullptr);
+  CHECK(entry->deleted);
+  CHECK(entry->title.empty());
+  CHECK(entry->password.empty());
+  CHECK(vault.search("").empty());
+  CHECK_FALSE(vault.remove(*id).has_value());
+  CHECK_FALSE(vault.update(Entry{.id = *id}).has_value());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("search ignores case")
+{
+  Vault vault;
+  REQUIRE(vault.add(Entry{.title = "Bank", .url = "https://bank.example"}).has_value());
+  REQUIRE(vault.add(Entry{.title = "Mail", .username = "Me@Mail.example"}).has_value());
+  CHECK(vault.search("BANK").size() == 1);
+  CHECK(vault.search("me@mail").size() == 1);
+  CHECK(vault.search("example").size() == 2);
+  CHECK(vault.search("").size() == 2);
+  CHECK(vault.search("zzz").empty());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

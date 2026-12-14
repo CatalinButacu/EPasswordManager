@@ -1,12 +1,13 @@
 #include <epm/crypto/init.hpp>
 
+#include <catch2/catch_test_macros.hpp>
+
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto main() -> int
+TEST_CASE("initialize can be called twice")
 {
-  const bool first = epm::crypto::initialize();
-  const bool second = epm::crypto::initialize();
-  return first && second ? 0 : 1;
+  CHECK(epm::crypto::initialize());
+  CHECK(epm::crypto::initialize());
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

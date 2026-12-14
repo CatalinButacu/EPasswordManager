@@ -2,55 +2,41 @@
 
 #include <algorithm>
 #include <array>
-#include <print>
 #include <string_view>
+
+#include <catch2/catch_test_macros.hpp>
 
 using epm::crypto::SecretText;
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-namespace
+TEST_CASE("wipe zeroes memory")
 {
-  auto check(bool condition, const char* name) -> bool
+  std::array<char, 8> data{'s', 'e', 'c', 'r', 'e', 't', '!', '!'};
+  epm::crypto::wipe(data.data(), data.size());
+
+  const auto is_zero = [](char c) -> bool
   {
-    if (!condition)
-    {
-      std::println("FAIL: {}", name);
-    }
-    return condition;
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto wipe_zeroes_memory() -> bool
-  {
-    std::array<char, 8> data{'s', 'e', 'c', 'r', 'e', 't', '!', '!'};
-    epm::crypto::wipe(data.data(), data.size());
-    return check(std::ranges::all_of(data, [](char c) -> bool { return c == 0; }), "wipe zeroes memory");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto secret_text_holds_and_grows() -> bool
-  {
-    constexpr std::string_view password = "correct horse battery staple";
-    SecretText text(password.begin(), password.end());
-    for (int i = 0; i < 100; ++i)
-    {
-      text.push_back('x');
-    }
-    SecretText copy = text;
-    return check(std::string_view{text.data(), password.size()} == password, "keeps content after growth") &&
-           check(copy == text, "copy equals original");
-  }
+    return c == 0;
+  };
+  CHECK(std::ranges::all_of(data, is_zero));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto main() -> int
+TEST_CASE("secret text keeps content when it grows")
 {
-  const bool ok = wipe_zeroes_memory() && secret_text_holds_and_grows();
-  return ok ? 0 : 1;
+  constexpr std::string_view password = "correct horse battery staple";
+  SecretText text(password.begin(), password.end());
+  for (int i = 0; i < 100; ++i)
+  {
+    text.push_back('x');
+  }
+
+  const SecretText copy = text;
+  const std::string_view start{text.data(), password.size()};
+  CHECK(start == password);
+  CHECK(copy == text);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

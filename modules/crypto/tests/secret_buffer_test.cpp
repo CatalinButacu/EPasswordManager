@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <print>
 #include <type_traits>
 #include <utility>
+
+#include <catch2/catch_test_macros.hpp>
 
 using epm::crypto::SecretBuffer;
 
@@ -17,67 +18,46 @@ static_assert(std::is_nothrow_move_assignable_v<SecretBuffer>);
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-namespace
+TEST_CASE("allocate gives zeroed memory")
 {
-  auto check(bool condition, const char* name) -> bool
+  const auto buffer = SecretBuffer::allocate(32);
+  REQUIRE(buffer.has_value());
+  CHECK(buffer->size() == 32);
+
+  const auto is_zero = [](std::byte b) -> bool
   {
-    if (!condition)
-    {
-      std::println("FAIL: {}", name);
-    }
-    return condition;
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto allocates_zeroed_memory() -> bool
-  {
-    auto buffer = SecretBuffer::allocate(32);
-    return check(buffer.has_value(), "allocate 32") && check(buffer->size() == 32, "size is 32") &&
-           check(std::ranges::all_of(buffer->bytes(), [](std::byte b) -> bool { return b == std::byte{0}; }),
-                 "memory is zeroed");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto zero_size_is_empty() -> bool
-  {
-    auto buffer = SecretBuffer::allocate(0);
-    return check(buffer.has_value(), "allocate 0") && check(buffer->empty(), "size 0 is empty");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto move_transfers_ownership() -> bool
-  {
-    auto source = SecretBuffer::allocate(16);
-    if (!check(source.has_value(), "allocate 16"))
-    {
-      return false;
-    }
-    source->bytes()[0] = std::byte{0x5a};
-
-    SecretBuffer moved = std::move(*source);
-    bool ok = check(source->empty(), "source empty after move") && check(moved.size() == 16, "target has size") &&
-              check(moved.bytes()[0] == std::byte{0x5a}, "target has data");
-
-    auto other = SecretBuffer::allocate(8);
-    if (!check(other.has_value(), "allocate 8"))
-    {
-      return false;
-    }
-    *other = std::move(moved);
-    return ok && check(moved.empty(), "source empty after move assign") &&
-           check(other->size() == 16, "assigned target has size");
-  }
+    return b == std::byte{0};
+  };
+  CHECK(std::ranges::all_of(buffer->bytes(), is_zero));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto main() -> int
+TEST_CASE("allocate zero gives empty buffer")
 {
-  const bool ok = allocates_zeroed_memory() && zero_size_is_empty() && move_transfers_ownership();
-  return ok ? 0 : 1;
+  const auto buffer = SecretBuffer::allocate(0);
+  REQUIRE(buffer.has_value());
+  CHECK(buffer->empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("move transfers ownership")
+{
+  auto source = SecretBuffer::allocate(16);
+  REQUIRE(source.has_value());
+  source->bytes()[0] = std::byte{0x5a};
+
+  SecretBuffer moved = std::move(*source);
+  CHECK(source->empty());
+  CHECK(moved.size() == 16);
+  CHECK(moved.bytes()[0] == std::byte{0x5a});
+
+  auto other = SecretBuffer::allocate(8);
+  REQUIRE(other.has_value());
+  *other = std::move(moved);
+  CHECK(moved.empty());
+  CHECK(other->size() == 16);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

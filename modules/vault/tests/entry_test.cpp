@@ -3,59 +3,44 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <print>
 #include <string_view>
 
+#include <catch2/catch_test_macros.hpp>
+
 using epm::vault::Entry;
-using epm::vault::EntryId;
+
+// ---------------------------------------------------------------------------------------------------------------------
 
 static_assert(!epm::vault::version.empty());
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-namespace
+TEST_CASE("entry keeps designated fields")
 {
-  auto check(bool condition, const char* name) -> bool
-  {
-    if (!condition)
-    {
-      std::println("FAIL: {}", name);
-    }
-    return condition;
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto new_entry_has_defaults() -> bool
-  {
-    constexpr std::string_view password = "hunter2";
-    const Entry entry{.title = "Bank", .password = {password.begin(), password.end()}};
-    return check(entry.title == "Bank", "title set") && check(entry.username.empty(), "username empty") &&
-           check(std::string_view{entry.password.data(), entry.password.size()} == password, "password set") &&
-           check(!entry.deleted, "not deleted");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto ids_are_random() -> bool
-  {
-    auto first = epm::vault::new_entry_id();
-    auto second = epm::vault::new_entry_id();
-    const auto not_zero = [](const EntryId& id) -> bool
-    {
-      return std::ranges::any_of(id, [](std::byte b) -> bool { return b != std::byte{0}; });
-    };
-    return check(first && second, "id created") && check(not_zero(*first), "id not zero") &&
-           check(*first != *second, "ids differ");
-  }
+  constexpr std::string_view password = "hunter2";
+  const Entry entry{.title = "Bank", .password = {password.begin(), password.end()}};
+  const std::string_view stored{entry.password.data(), entry.password.size()};
+  CHECK(entry.title == "Bank");
+  CHECK(entry.username.empty());
+  CHECK(stored == password);
+  CHECK_FALSE(entry.deleted);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto main() -> int
+TEST_CASE("entry ids are random")
 {
-  const bool ok = new_entry_has_defaults() && ids_are_random();
-  return ok ? 0 : 1;
+  const auto first = epm::vault::new_entry_id();
+  const auto second = epm::vault::new_entry_id();
+  REQUIRE(first.has_value());
+  REQUIRE(second.has_value());
+
+  const auto is_set = [](std::byte b) -> bool
+  {
+    return b != std::byte{0};
+  };
+  CHECK(std::ranges::any_of(*first, is_set));
+  CHECK(*first != *second);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

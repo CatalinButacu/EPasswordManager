@@ -2,7 +2,8 @@
   "name": "epm-crypto",
   "version": "0.1.0",
   "dependencies": [
-    "libsodium"
+    "libsodium",
+    "catch2"
   ],
   "builtin-baseline": "d07e37a8b507a250a09696253b41e1a82df0240e"
 }

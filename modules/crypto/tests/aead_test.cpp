@@ -4,11 +4,12 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <print>
 #include <span>
 #include <string_view>
 #include <system_error>
 #include <utility>
+
+#include <catch2/catch_test_macros.hpp>
 
 using epm::crypto::key_size;
 using epm::crypto::open;
@@ -20,17 +21,6 @@ using epm::crypto::SecretBuffer;
 
 namespace
 {
-  auto check(bool condition, const char* name) -> bool
-  {
-    if (!condition)
-    {
-      std::println("FAIL: {}", name);
-    }
-    return condition;
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
   auto as_bytes(std::string_view text) -> std::span<const std::byte>
   {
     return std::as_bytes(std::span{text.data(), text.size()});
@@ -41,90 +31,77 @@ namespace
   auto random_key() -> SecretBuffer
   {
     auto key = SecretBuffer::allocate(key_size);
-    (void)epm::crypto::fill_random(key->bytes());
+    REQUIRE(key.has_value());
+    REQUIRE(epm::crypto::fill_random(key->bytes()).has_value());
     return std::move(*key);
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto round_trip() -> bool
-  {
-    const auto key = random_key();
-    auto sealed = seal(key.bytes(), as_bytes("my secret"), as_bytes("header"));
-    if (!check(sealed.has_value(), "seal succeeds"))
-    {
-      return false;
-    }
-    auto plain = open(key.bytes(), *sealed, as_bytes("header"));
-    return check(sealed->size() == seal_overhead + 9, "sealed size") && check(plain.has_value(), "open succeeds") &&
-           check(std::ranges::equal(plain->bytes(), as_bytes("my secret")), "same plaintext");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto empty_plaintext_round_trip() -> bool
-  {
-    const auto key = random_key();
-    auto sealed = seal(key.bytes(), {}, {});
-    auto plain = sealed ? open(key.bytes(), *sealed, {}) : std::unexpected(sealed.error());
-    return check(sealed && sealed->size() == seal_overhead, "empty seal size") &&
-           check(plain && plain->empty(), "empty open");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto same_input_seals_differently() -> bool
-  {
-    const auto key = random_key();
-    auto first = seal(key.bytes(), as_bytes("same"), {});
-    auto second = seal(key.bytes(), as_bytes("same"), {});
-    return check(first && second && *first != *second, "random nonce makes output differ");
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto rejects_wrong_key_and_tampering() -> bool
-  {
-    const auto key = random_key();
-    const auto other_key = random_key();
-    auto sealed = seal(key.bytes(), as_bytes("my secret"), as_bytes("header"));
-    if (!check(sealed.has_value(), "seal succeeds"))
-    {
-      return false;
-    }
-
-    auto tampered_body = *sealed;
-    tampered_body.back() ^= std::byte{1};
-    auto tampered_nonce = *sealed;
-    tampered_nonce.front() ^= std::byte{1};
-
-    const auto fails_with = [](const auto& result, std::errc code) -> bool
-    {
-      return !result && result.error() == code;
-    };
-    return check(fails_with(open(other_key.bytes(), *sealed, as_bytes("header")), std::errc::bad_message),
-                 "wrong key") &&
-           check(fails_with(open(key.bytes(), tampered_body, as_bytes("header")), std::errc::bad_message),
-                 "changed body") &&
-           check(fails_with(open(key.bytes(), tampered_nonce, as_bytes("header")), std::errc::bad_message),
-                 "changed nonce") &&
-           check(fails_with(open(key.bytes(), *sealed, as_bytes("HEADER")), std::errc::bad_message),
-                 "changed header") &&
-           check(fails_with(open(key.bytes(), std::span{*sealed}.first(seal_overhead - 1), as_bytes("header")),
-                            std::errc::invalid_argument),
-                 "too short") &&
-           check(fails_with(seal(key.bytes().first(16), as_bytes("x"), {}), std::errc::invalid_argument),
-                 "wrong key size");
   }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto main() -> int
+TEST_CASE("seal and open round trip")
 {
-  const bool ok = round_trip() && empty_plaintext_round_trip() && same_input_seals_differently() &&
-                  rejects_wrong_key_and_tampering();
-  return ok ? 0 : 1;
+  const auto key = random_key();
+  const auto header = as_bytes("header");
+  const auto sealed = seal(key.bytes(), as_bytes("my secret"), header);
+  REQUIRE(sealed.has_value());
+  CHECK(sealed->size() == seal_overhead + 9);
+
+  const auto plain = open(key.bytes(), *sealed, header);
+  REQUIRE(plain.has_value());
+  CHECK(std::ranges::equal(plain->bytes(), as_bytes("my secret")));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("empty plaintext round trip")
+{
+  const auto key = random_key();
+  const auto sealed = seal(key.bytes(), {}, {});
+  REQUIRE(sealed.has_value());
+  CHECK(sealed->size() == seal_overhead);
+
+  const auto plain = open(key.bytes(), *sealed, {});
+  REQUIRE(plain.has_value());
+  CHECK(plain->empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("same input seals differently")
+{
+  const auto key = random_key();
+  const auto first = seal(key.bytes(), as_bytes("same"), {});
+  const auto second = seal(key.bytes(), as_bytes("same"), {});
+  REQUIRE(first.has_value());
+  REQUIRE(second.has_value());
+  CHECK(*first != *second);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("open rejects wrong key and tampering")
+{
+  const auto key = random_key();
+  const auto other_key = random_key();
+  const auto header = as_bytes("header");
+  const auto sealed = seal(key.bytes(), as_bytes("my secret"), header);
+  REQUIRE(sealed.has_value());
+
+  auto tampered_body = *sealed;
+  tampered_body.back() ^= std::byte{1};
+  auto tampered_nonce = *sealed;
+  tampered_nonce.front() ^= std::byte{1};
+  const auto too_short = std::span{*sealed}.first(seal_overhead - 1);
+  const auto bad_message = std::unexpected(std::errc::bad_message);
+  const auto invalid_argument = std::unexpected(std::errc::invalid_argument);
+
+  CHECK(open(other_key.bytes(), *sealed, header) == bad_message);
+  CHECK(open(key.bytes(), tampered_body, header) == bad_message);
+  CHECK(open(key.bytes(), tampered_nonce, header) == bad_message);
+  CHECK(open(key.bytes(), *sealed, as_bytes("HEADER")) == bad_message);
+  CHECK(open(key.bytes(), too_short, header) == invalid_argument);
+  CHECK(seal(key.bytes().first(16), as_bytes("x"), {}) == invalid_argument);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
