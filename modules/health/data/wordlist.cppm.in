@@ -1,0 +1,12 @@
+module;
+
+#include <array>
+#include <string_view>
+
+module epm.health:wordlist;
+
+namespace epm::health::detail
+{
+  inline constexpr std::array<std::string_view, 7776> words{
+@words@};
+}
