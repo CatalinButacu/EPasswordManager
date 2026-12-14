@@ -3,8 +3,11 @@
 
 #include <epm/app/entry_model.hpp>
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
+#include <QTimer>
+#include <QVariantList>
 #include <QVariantMap>
 #include <cstdint>
 #include <memory>
@@ -21,7 +24,7 @@ namespace epm::app
 
   public:
     explicit Session(QString vaultPath, std::uint32_t kdfPasses = 8, std::uint32_t kdfMemoryKib = 64 * 1024,
-                     QObject* parent = nullptr);
+                     int autoLockMs = 5 * 60 * 1000, QObject* parent = nullptr);
     ~Session() override;
 
     [[nodiscard]] auto unlocked() const -> bool;
@@ -38,6 +41,10 @@ namespace epm::app
     Q_INVOKABLE bool removeEntry(int row);
     Q_INVOKABLE QString generatePassword() const;
     Q_INVOKABLE void setFilter(const QString& text);
+    Q_INVOKABLE QVariantList report() const;
+    Q_INVOKABLE void copySecret(const QString& text);
+    Q_INVOKABLE void copyPassword(int row);
+    Q_INVOKABLE void touch();
 
   signals:
     void unlockedChanged();
@@ -59,6 +66,8 @@ namespace epm::app
     QString error_;
     std::unique_ptr<State> state_;
     EntryModel* entries_;
+    QTimer idleTimer_;
+    QByteArray copiedHash_;
   };
 }
 

@@ -1,7 +1,10 @@
 #include <epm/app/session.hpp>
 
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QString>
 #include <QTemporaryDir>
+#include <QVariantList>
 #include <QVariantMap>
 
 #include <catch2/catch_test_macros.hpp>
@@ -88,6 +91,51 @@ TEST_CASE("edit, delete, search and generate")
 
   CHECK_FALSE(session.create(QStringLiteral("short"), QStringLiteral("short")));
   session.lock();
+  CHECK_FALSE(session.unlocked());
+  CHECK(session.entries()->rowCount() == 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("report lists weak and reused passwords")
+{
+  QTemporaryDir folder;
+  REQUIRE(folder.isValid());
+  Session session{folder.filePath(QStringLiteral("vault.epmv")), fast_passes, fast_memory_kib};
+  REQUIRE(session.create(QStringLiteral("master-pass"), QStringLiteral("master-pass")));
+  REQUIRE(session.saveEntry(-1, QStringLiteral("Bank"), {}, {}, QStringLiteral("same"), {}));
+  REQUIRE(session.saveEntry(-1, QStringLiteral("Mail"), {}, {}, QStringLiteral("same"), {}));
+
+  const QVariantList findings = session.report();
+  CHECK(findings.size() == 4);
+  const QVariantMap first = findings.at(0).toMap();
+  CHECK(first.value(QStringLiteral("title")) == QStringLiteral("Bank"));
+  CHECK(first.value(QStringLiteral("issue")) == QStringLiteral("weak"));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("vault locks itself after the idle time")
+{
+  int argc = 0;
+  QCoreApplication application{argc, nullptr};
+  QTemporaryDir folder;
+  REQUIRE(folder.isValid());
+  constexpr int auto_lock_ms = 50;
+  Session session{folder.filePath(QStringLiteral("vault.epmv")), fast_passes, fast_memory_kib, auto_lock_ms};
+  REQUIRE(session.create(QStringLiteral("master-pass"), QStringLiteral("master-pass")));
+  REQUIRE(session.unlocked());
+
+  QElapsedTimer clock;
+  clock.start();
+  while (session.unlocked())
+  {
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    if (clock.elapsed() > 5000)
+    {
+      break;
+    }
+  }
   CHECK_FALSE(session.unlocked());
   CHECK(session.entries()->rowCount() == 0);
 }

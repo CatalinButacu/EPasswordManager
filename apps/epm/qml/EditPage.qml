@@ -12,17 +12,17 @@ Page {
 
   title: page.row < 0 ? "New entry" : "Edit entry"
 
-  Component.onCompleted: {
-    if (page.row < 0) {
-      return
-    }
-    const stored = page.session.entry(page.row)
-    titleField.text = stored.title
-    usernameField.text = stored.username
-    urlField.text = stored.url
-    passwordField.text = stored.password
-    notesField.text = stored.notes
+  function load() {
+    const stored = page.row < 0 ? {} : page.session.entry(page.row)
+    titleField.text = stored.title ?? ""
+    usernameField.text = stored.username ?? ""
+    urlField.text = stored.url ?? ""
+    passwordField.text = stored.password ?? ""
+    notesField.text = stored.notes ?? ""
   }
+
+  Component.onCompleted: page.load()
+  onRowChanged: page.load()
 
   header: ToolBar {
     RowLayout {
@@ -83,6 +83,11 @@ Page {
       ToolButton {
         text: "Generate"
         onClicked: passwordField.text = page.session.generatePassword()
+      }
+
+      ToolButton {
+        text: "Copy"
+        onClicked: page.session.copySecret(passwordField.text)
       }
     }
 

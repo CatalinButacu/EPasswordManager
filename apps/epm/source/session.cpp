@@ -1,11 +1,18 @@
 #include <epm/app/session.hpp>
 
 #include <QByteArray>
+#include <QClipboard>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QList>
+#include <QMimeData>
 #include <QString>
+#include <QVariantList>
 #include <QVariantMap>
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -83,14 +90,52 @@ namespace
       }
     }
   }
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto issue_name(epm::health::Issue issue) -> QString
+  {
+    switch (issue)
+    {
+      case epm::health::Issue::weak:
+        return QStringLiteral("weak");
+      case epm::health::Issue::reused:
+        return QStringLiteral("reused");
+      case epm::health::Issue::old:
+        return QStringLiteral("old");
+    }
+    return {};
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto hash_of(const QString& text) -> QByteArray
+  {
+    const QByteArray utf8 = text.toUtf8();
+    return QCryptographicHash::hash(utf8, QCryptographicHash::Sha256);
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto mark_private(QMimeData& data) -> void
+  {
+    const QByteArray zero(4, 0);
+    data.setData(QStringLiteral("application/x-qt-windows-mime;value=\"ExcludeClipboardContentFromMonitorProcessing\""),
+                 zero);
+    data.setData(QStringLiteral("application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\""), zero);
+    data.setData(QStringLiteral("application/x-qt-windows-mime;value=\"CanUploadToCloudClipboard\""), zero);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-Session::Session(QString vaultPath, std::uint32_t kdfPasses, std::uint32_t kdfMemoryKib, QObject* parent)
+Session::Session(QString vaultPath, std::uint32_t kdfPasses, std::uint32_t kdfMemoryKib, int autoLockMs,
+                 QObject* parent)
     : QObject{parent}, vaultPath_{std::move(vaultPath)}, kdfPasses_{kdfPasses}, kdfMemoryKib_{kdfMemoryKib},
       state_{std::make_unique<State>()}, entries_{new EntryModel{this}}
 {
+  idleTimer_.setSingleShot(true);
+  idleTimer_.setInterval(autoLockMs);
+  connect(&idleTimer_, &QTimer::timeout, this, &Session::lock);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -181,6 +226,7 @@ auto Session::open(const QString& password) -> bool
 
 auto Session::lock() -> void
 {
+  idleTimer_.stop();
   state_->file.reset();
   entries_->reset({});
   emit unlockedChanged();
@@ -319,6 +365,7 @@ auto Session::setError(const QString& text) -> void
 auto Session::afterUnlock() -> void
 {
   setError({});
+  idleTimer_.start();
   refresh();
   emit unlockedChanged();
   emit vaultExistsChanged();
@@ -359,6 +406,80 @@ auto Session::refresh() -> void
     rows.append(EntryRow{to_qstring(found->title), to_qstring(found->username), to_qstring(found->url), index});
   }
   entries_->reset(std::move(rows));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::report() const -> QVariantList
+{
+  if (!state_->file)
+  {
+    return {};
+  }
+
+  const auto all = state_->file->vault().entries();
+  const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+  QVariantList rows;
+  for (const epm::health::Finding& finding : epm::health::check(all, now))
+  {
+    const auto same_id = [&finding](const epm::vault::Entry& entry) -> bool
+    {
+      return entry.id == finding.id;
+    };
+    const auto found = std::ranges::find_if(all, same_id);
+    if (found == all.end())
+    {
+      continue;
+    }
+    QVariantMap row;
+    row.insert(QStringLiteral("title"), to_qstring(found->title));
+    row.insert(QStringLiteral("issue"), issue_name(finding.issue));
+    rows.append(row);
+  }
+  return rows;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::copySecret(const QString& text) -> void
+{
+  auto* data = new QMimeData;
+  data->setText(text);
+  mark_private(*data);
+  QGuiApplication::clipboard()->setMimeData(data);
+  copiedHash_ = hash_of(text);
+
+  constexpr int clear_after_ms = 30 * 1000;
+  QTimer::singleShot(clear_after_ms, this,
+                     [this]() -> void
+                     {
+                       QClipboard* clipboard = QGuiApplication::clipboard();
+                       const QByteArray current = hash_of(clipboard->text());
+                       if (current == copiedHash_)
+                       {
+                         clipboard->clear();
+                       }
+                       copiedHash_.clear();
+                     });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::copyPassword(int row) -> void
+{
+  const QVariantMap stored = entry(row);
+  const QString password = stored.value(QStringLiteral("password")).toString();
+  copySecret(password);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::touch() -> void
+{
+  if (unlocked())
+  {
+    idleTimer_.start();
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

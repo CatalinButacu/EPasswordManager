@@ -6,13 +6,26 @@ ApplicationWindow {
   id: window
 
   required property var session
+  readonly property bool wide: width >= 720
 
-  width: 420
+  width: 960
   height: 680
+  minimumWidth: 360
+  minimumHeight: 480
   visible: true
   title: "EPasswordManager"
   Material.theme: Material.System
   Material.accent: Material.Teal
+
+  Connections {
+    target: window.session
+
+    function onUnlockedChanged() {
+      if (!window.session.unlocked) {
+        stack.replace(null, unlockPage)
+      }
+    }
+  }
 
   StackView {
     id: stack
@@ -24,7 +37,7 @@ ApplicationWindow {
     id: unlockPage
     UnlockPage {
       session: window.session
-      onUnlocked: stack.replace(entriesPage)
+      onUnlocked: stack.replace(null, entriesPage)
     }
   }
 
@@ -32,14 +45,23 @@ ApplicationWindow {
     id: entriesPage
     EntriesPage {
       session: window.session
-      onLocked: stack.replace(unlockPage)
+      wide: window.wide
       onEdit: row => stack.push(editPage, {row: row})
+      onReport: stack.push(reportPage)
     }
   }
 
   Component {
     id: editPage
     EditPage {
+      session: window.session
+      onDone: stack.pop()
+    }
+  }
+
+  Component {
+    id: reportPage
+    ReportPage {
       session: window.session
       onDone: stack.pop()
     }
