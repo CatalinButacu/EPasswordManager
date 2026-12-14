@@ -1,11 +1,11 @@
-#include <epm/vault/entry.hpp>
-#include <epm/vault/version.hpp>
-
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
+
+import epm.vault;
 
 using epm::vault::Entry;
 

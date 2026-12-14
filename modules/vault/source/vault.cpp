@@ -1,9 +1,20 @@
-#include <epm/vault/vault.hpp>
+module;
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
+#include <cstddef>
+#include <expected>
+#include <span>
+#include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
+
+module epm.vault;
+
+import epm.crypto;
 
 using epm::vault::Entry;
 using epm::vault::EntryId;

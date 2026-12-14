@@ -1,7 +1,4 @@
-#include <epm/crypto/aead.hpp>
-#include <epm/crypto/random.hpp>
-#include <epm/crypto/secret_buffer.hpp>
-
+// AEAD: Authenticated Encryption with Associated Data
 #include <algorithm>
 #include <cstddef>
 #include <span>
@@ -10,6 +7,8 @@
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
+
+import epm.crypto;
 
 using epm::crypto::key_size;
 using epm::crypto::open;

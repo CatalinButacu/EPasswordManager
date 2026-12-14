@@ -1,11 +1,11 @@
-#include <epm/crypto/secret_buffer.hpp>
-
 #include <algorithm>
 #include <cstddef>
 #include <type_traits>
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
+
+import epm.crypto;
 
 using epm::crypto::SecretBuffer;
 

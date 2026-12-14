@@ -1,4 +1,37 @@
-#pragma once
+module;
+
+#include <cstddef>
+#include <memory>
+#include <ranges>
+#include <vector>
+
+export module epm.crypto:secret_text;
+
+import :concepts;
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+export namespace epm::crypto
+{
+  inline namespace v0
+  {
+    auto wipe(void* data, std::size_t size) noexcept -> void;
+
+    template <WipeableRange R>
+    auto wipe(R& range) noexcept -> void;
+
+    template <Wipeable T>
+    struct WipingAllocator : std::allocator<T>
+    {
+      using value_type = T;
+      using std::allocator<T>::allocator;
+
+      auto deallocate(T* data, std::size_t count) noexcept -> void;
+    };
+
+    using SecretText = std::vector<char, WipingAllocator<char>>;
+  }
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 

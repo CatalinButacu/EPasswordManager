@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.28)
 project(epm_vault VERSION 0.1.0 LANGUAGES CXX)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/EpmModule.cmake)
@@ -8,6 +8,10 @@ if(NOT TARGET epm::crypto)
 endif()
 
 epm_module(vault
+  MODULES
+    interface/vault.cppm
+    interface/entry.cppm
+    interface/store.cppm
   SOURCES
     source/entry.cpp
     source/vault.cpp

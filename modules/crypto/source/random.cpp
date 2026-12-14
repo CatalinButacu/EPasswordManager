@@ -1,6 +1,13 @@
-#include <epm/crypto/random.hpp>
+module;
 
 #include <sodium.h>
+
+#include <cstddef>
+#include <expected>
+#include <span>
+#include <system_error>
+
+module epm.crypto;
 
 // ---------------------------------------------------------------------------------------------------------------------
 

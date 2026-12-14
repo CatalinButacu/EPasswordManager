@@ -74,8 +74,9 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] z1. Rule: never join 2+ calls with an operator in one statement. Library code fixed (879bfbf).
 - [x] z2. Tests moved to Catch2 (owner 1a): one check per line, no own check()/main(); 21 test cases. Commit 4e30591.
 - [x] z2b. Concepts + compile time (owner 2a, adjusted): `Wipeable`/`WipeableRange` concepts, `wipe(range)`, constrained `WipingAllocator`, `constexpr is_valid(KdfCost)`, `consteval make_kdf_cost` (invalid cost does not compile: C2131). seal/open ByteRange wrappers skipped: std::span already accepts every contiguous byte container. No constinit yet (no runtime-initialized globals). 22 tests, tidy clean.
-- [ ] z3. `inline namespace v0` in every module (owner 2a).
-- [ ] z4. C++20 modules for crypto + vault (owner 1a). Done = crypto compiles as module into .lib, exports version, vault imports and uses it, tests pass. Known: Xcode generator has no module support; CMake 4.3 has no `import std`.
+- [x] z3. `inline namespace v0` in every module, done inside the module files.
+- [x] z4. C++20 modules for crypto + vault (owner 1a). Needs CMake policy CMP0155 (cmake_minimum_required 3.28) so .cpp implementation units are scanned. Std headers stay in the global module fragment (no `import std` in CMake 4.3). Result: epm_crypto.lib 211 KB, epm_vault.lib 375 KB (Release), version exported, vault imports epm.crypto, 22/22 tests Debug + Release, install ships .lib + .cppm. OPEN: clang-tidy cannot read MSVC .ifc module files ('module epm.crypto not found'). Done = crypto compiles as module into .lib, exports version, vault imports and uses it, tests pass. Known: Xcode generator has no module support; CMake 4.3 has no `import std`.
+- [ ] z6. Owner rules for remaining headers: `.i.hpp` in `impl/`, include guards, acronym line (none left after modules; applies to future headers).
 - [ ] z5. LTO in Release, measure sizes before/after (owner 4a).
 - [ ] w. vault: entry serialization format inside the encrypted body (decide: library vs own format)
 - [ ] x. vault: `VaultFile` (create, open, save; header as associated data; temp file + rename)

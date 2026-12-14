@@ -1,13 +1,20 @@
-#include <epm/crypto/secret_buffer.hpp>
+module;
 
 #include <sodium.h>
+
+#include <cstddef>
+#include <expected>
+#include <span>
+#include <system_error>
+
+module epm.crypto;
 
 using epm::crypto::SecretBuffer;
 using epm::crypto::SodiumFree;
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-void SodiumFree::operator()(std::byte* data) const noexcept
+auto SodiumFree::operator()(std::byte* data) const noexcept -> void
 {
   sodium_free(data);
 }

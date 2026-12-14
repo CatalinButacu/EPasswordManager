@@ -1,6 +1,14 @@
-#include <epm/crypto/kdf.hpp>
+// KDF: Key Derivation Function
+module;
 
 #include <sodium.h>
+
+#include <cstddef>
+#include <expected>
+#include <span>
+#include <system_error>
+
+module epm.crypto;
 
 using epm::crypto::KdfCost;
 using epm::crypto::SecretBuffer;

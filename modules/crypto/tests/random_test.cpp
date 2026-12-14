@@ -1,11 +1,11 @@
-#include <epm/crypto/random.hpp>
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <span>
 
 #include <catch2/catch_test_macros.hpp>
+
+import epm.crypto;
 
 using epm::crypto::fill_random;
 

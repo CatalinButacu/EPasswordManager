@@ -1,9 +1,10 @@
-#include <epm/vault/vault.hpp>
-
 #include <string_view>
 #include <system_error>
 
 #include <catch2/catch_test_macros.hpp>
+
+import epm.crypto;
+import epm.vault;
 
 using epm::vault::Entry;
 using epm::vault::Vault;

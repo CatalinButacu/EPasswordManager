@@ -1,5 +1,4 @@
-#include <epm/crypto/kdf.hpp>
-
+// KDF: Key Derivation Function
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -7,6 +6,8 @@
 #include <print>
 #include <span>
 #include <string_view>
+
+import epm.crypto;
 
 using epm::crypto::KdfCost;
 

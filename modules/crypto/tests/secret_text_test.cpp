@@ -1,5 +1,3 @@
-#include <epm/crypto/secret_text.hpp>
-
 #include <algorithm>
 #include <array>
 #include <list>
@@ -7,6 +5,8 @@
 #include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
+
+import epm.crypto;
 
 using epm::crypto::SecretText;
 using epm::crypto::Wipeable;

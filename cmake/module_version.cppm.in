@@ -1,0 +1,13 @@
+module;
+
+#include <string_view>
+
+export module epm.@name@:version;
+
+export namespace epm::@name@
+{
+  inline namespace v0
+  {
+    inline constexpr std::string_view version = "@PROJECT_VERSION@";
+  }
+}

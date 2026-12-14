@@ -1,6 +1,13 @@
-#include <epm/vault/entry.hpp>
+module;
 
-#include <epm/crypto/random.hpp>
+#include <cstddef>
+#include <expected>
+#include <span>
+#include <system_error>
+
+module epm.vault;
+
+import epm.crypto;
 
 using epm::vault::EntryId;
 

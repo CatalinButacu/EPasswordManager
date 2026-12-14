@@ -1,5 +1,4 @@
-#include <epm/crypto/kdf.hpp>
-
+// KDF: Key Derivation Function
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -8,6 +7,8 @@
 #include <system_error>
 
 #include <catch2/catch_test_macros.hpp>
+
+import epm.crypto;
 
 using epm::crypto::derive_key;
 using epm::crypto::KdfCost;

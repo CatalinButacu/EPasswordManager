@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.28)
 project(epm_crypto VERSION 0.1.0 LANGUAGES CXX)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/EpmModule.cmake)
@@ -6,6 +6,15 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/EpmModule.cmake)
 find_package(unofficial-sodium CONFIG REQUIRED)
 
 epm_module(crypto
+  MODULES
+    interface/crypto.cppm
+    interface/aead.cppm
+    interface/concepts.cppm
+    interface/init.cppm
+    interface/kdf.cppm
+    interface/random.cppm
+    interface/secret_buffer.cppm
+    interface/secret_text.cppm
   SOURCES
     source/aead.cpp
     source/init.cpp

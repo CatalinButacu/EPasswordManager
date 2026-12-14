@@ -1,8 +1,15 @@
-#include <epm/crypto/aead.hpp>
+// AEAD: Authenticated Encryption with Associated Data
+module;
 
 #include <sodium.h>
 
+#include <cstddef>
+#include <expected>
 #include <new>
+#include <span>
+#include <system_error>
+
+module epm.crypto;
 
 using epm::crypto::SecretBuffer;
 
