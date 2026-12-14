@@ -30,6 +30,7 @@ export namespace epm::crypto
     };
 
     using SecretText = std::vector<char, WipingAllocator<char>>;
+    using SecretBytes = std::vector<std::byte, WipingAllocator<std::byte>>;
   }
 }
 

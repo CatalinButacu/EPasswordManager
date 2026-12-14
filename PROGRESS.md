@@ -78,17 +78,17 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] z4. C++20 modules for crypto + vault (owner 1a). Needs CMake policy CMP0155 (cmake_minimum_required 3.28) so .cpp implementation units are scanned. Std headers stay in the global module fragment (no `import std` in CMake 4.3). Result: epm_crypto.lib 211 KB, epm_vault.lib 375 KB (Release), version exported, vault imports epm.crypto, 22/22 tests Debug + Release, install ships .lib + .cppm. clang-tidy fixed (owner option a): preset `checks` builds with clang-cl 22.1.8 from `tools/llvm` (LLVM release verified: 822 MB, .jsonl attestation present, not yet verified) using CMake 4.5.1 from `.venv`; `scripts/tidy.ps1` runs LLVM's own clang-tidy on 28 files incl. .cppm, clean; probe with an old-style function is caught. Clang found missing includes MSVC accepted. Commit 95eb50b. Done = crypto compiles as module into .lib, exports version, vault imports and uses it, tests pass. Known: Xcode generator has no module support; CMake 4.3 has no `import std`.
 - [ ] z6. Owner rules for remaining headers: `.i.hpp` in `impl/`, include guards, acronym line (none left after modules; applies to future headers).
 - [x] z5. LTO in Release: measured, not committed. Exes +0-1% (701->704 KB, 687->688 KB, 423->429 KB); .lib files 211->8,834 KB and 375->9,034 KB (LTCG libs hold compiler IR, usable only by the same MSVC version). Owner decision a: no LTO now; later only for the final app executable, measured there. LTO in Release, measure sizes before/after (owner 4a).
-- [ ] w. vault: entry serialization format inside the encrypted body (decide: library vs own format)
-- [ ] x. vault: `VaultFile` (create, open, save; header as associated data; temp file + rename)
+- [x] w. vault: own binary format (owner a2). `:codec` encode/decode, internal `:bytes` partition (ByteBuffer concept, put/put_text, bounds-checked Reader, little-endian via std::byteswap). `SecretBytes` added to crypto.
+- [x] x. vault: `VaultFile` create/open/save. Header "EPMV"|format u16|passes u32|memory KiB u32|salt(16) is the AEAD associated data; save writes .tmp then renames; open rejects >32 passes or >1 GiB; create refuses an existing file. 28/28 tests Debug + Release, clang-tidy clean. Next: health module.
 - [ ] Open: rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
 
 ## Security checklist (tick only when a test proves it)
 
 | #   | Threat                        | Protection                                                    | Milestone     | Status |
 | --- | ----------------------------- | ------------------------------------------------------------- | ------------- | ------ |
-| S1  | Vault file stolen             | Argon2id key + XChaCha20-Poly1305                             | MVP           | open   |
+| S1  | Vault file stolen             | Argon2id key + XChaCha20-Poly1305                             | MVP           | tested (file_test) |
 | S2  | Offline guessing              | Argon2id cost; master password strength check                 | MVP           | open   |
-| S3  | File tampering                | AEAD over header + body; any change fails                     | MVP           | crypto level tested; file level open |
+| S3  | File tampering                | AEAD over header + body; any change fails                     | MVP           | tested (crypto + file) |
 | S4  | Memory, swap, dumps           | SecretBuffer (guard pages, best-effort lock, wipe on free) | MVP           | partly |
 | S5  | Master password in Qt strings | minimize copies; wipe input buffers                           | MVP (screens) | open   |
 | S6  | Clipboard snooping            | auto-clear; exclude from clipboard history (to verify)        | MVP           | open   |

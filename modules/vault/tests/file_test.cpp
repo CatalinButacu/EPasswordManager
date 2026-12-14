@@ -1,0 +1,137 @@
+#include <array>
+#include <cstddef>
+#include <expected>
+#include <filesystem>
+#include <fstream>
+#include <ios>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+#include <catch2/catch_test_macros.hpp>
+
+import epm.crypto;
+import epm.vault;
+
+using epm::vault::Entry;
+using epm::vault::VaultFile;
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+  constexpr epm::crypto::KdfCost fast_cost = epm::crypto::make_kdf_cost(1, 8);
+
+  auto as_bytes(std::string_view text) -> std::span<const std::byte>
+  {
+    return std::as_bytes(std::span{text.data(), text.size()});
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto secret(std::string_view text) -> epm::crypto::SecretText
+  {
+    return {text.begin(), text.end()};
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto fresh_path() -> std::filesystem::path
+  {
+    std::array<std::byte, 8> random{};
+    REQUIRE(epm::crypto::fill_random(random).has_value());
+    std::string name = "epm-test-";
+    for (const std::byte value : random)
+    {
+      name += static_cast<char>('a' + (static_cast<unsigned>(value) % 26));
+    }
+    const auto directory = std::filesystem::temp_directory_path();
+    return directory / (name + ".epmv");
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto flip_byte(const std::filesystem::path& path, std::streamoff offset) -> void
+  {
+    std::fstream file{path, std::ios::binary | std::ios::in | std::ios::out};
+    file.seekg(offset);
+    char value = 0;
+    file.get(value);
+    file.seekp(offset);
+    file.put(static_cast<char>(value ^ 1));
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto saved_vault(const std::filesystem::path& path) -> void
+  {
+    auto file = VaultFile::create(path, as_bytes("master"), fast_cost);
+    REQUIRE(file.has_value());
+    REQUIRE(file->vault().add(Entry{.title = "Bank", .password = secret("pw")}).has_value());
+    REQUIRE(file->vault().add(Entry{.title = "Mail", .notes = secret("pin")}).has_value());
+    REQUIRE(file->save().has_value());
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("save then open with the same password restores all entries")
+{
+  const auto path = fresh_path();
+  saved_vault(path);
+
+  auto opened = VaultFile::open(path, as_bytes("master"));
+  REQUIRE(opened.has_value());
+  const auto entries = opened->vault().entries();
+  REQUIRE(entries.size() == 2);
+  CHECK(entries[0].title == "Bank");
+  CHECK(entries[0].password == secret("pw"));
+  CHECK(entries[1].notes == secret("pin"));
+  CHECK(opened->vault().search("mail").size() == 1);
+
+  std::filesystem::remove(path);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("wrong password and changed bytes fail")
+{
+  const auto path = fresh_path();
+  saved_vault(path);
+  const auto bad_message = std::unexpected(std::errc::bad_message);
+  const auto size = static_cast<std::streamoff>(std::filesystem::file_size(path));
+
+  CHECK(VaultFile::open(path, as_bytes("wrong")) == bad_message);
+
+  flip_byte(path, size - 1);
+  CHECK(VaultFile::open(path, as_bytes("master")) == bad_message);
+  flip_byte(path, size - 1);
+
+  flip_byte(path, epm::vault::header_size - 1);
+  CHECK(VaultFile::open(path, as_bytes("master")) == bad_message);
+  flip_byte(path, epm::vault::header_size - 1);
+
+  flip_byte(path, 0);
+  CHECK(VaultFile::open(path, as_bytes("master")) == bad_message);
+  flip_byte(path, 0);
+
+  CHECK(VaultFile::open(path, as_bytes("master")).has_value());
+  std::filesystem::remove(path);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("create refuses an existing file and open needs a file")
+{
+  const auto path = fresh_path();
+  saved_vault(path);
+  const auto file_exists = std::unexpected(std::errc::file_exists);
+  const auto missing = std::unexpected(std::errc::no_such_file_or_directory);
+
+  CHECK(VaultFile::create(path, as_bytes("master"), fast_cost) == file_exists);
+  std::filesystem::remove(path);
+  CHECK(VaultFile::open(path, as_bytes("master")) == missing);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------

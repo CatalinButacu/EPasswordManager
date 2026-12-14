@@ -19,6 +19,9 @@ export namespace epm::vault
     class Vault
     {
     public:
+      Vault() = default;
+      explicit Vault(std::vector<Entry> entries) noexcept;
+
       [[nodiscard]] auto add(Entry entry) -> std::expected<EntryId, std::errc>;
       [[nodiscard]] auto update(Entry entry) -> std::expected<void, std::errc>;
       [[nodiscard]] auto remove(const EntryId& id) -> std::expected<void, std::errc>;

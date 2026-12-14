@@ -10,12 +10,19 @@ endif()
 epm_module(vault
   MODULES
     interface/vault.cppm
+    interface/codec.cppm
     interface/entry.cppm
+    interface/file.cppm
     interface/store.cppm
+    source/bytes.cppm
   SOURCES
+    source/codec.cpp
     source/entry.cpp
+    source/file.cpp
     source/vault.cpp
   TESTS
+    tests/codec_test.cpp
     tests/entry_test.cpp
+    tests/file_test.cpp
     tests/vault_test.cpp)
 target_link_libraries(epm_vault PUBLIC epm::crypto)

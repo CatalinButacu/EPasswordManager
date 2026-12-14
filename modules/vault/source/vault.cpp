@@ -52,6 +52,12 @@ namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+Vault::Vault(std::vector<Entry> entries) noexcept : entries_{std::move(entries)}
+{
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 auto Vault::add(Entry entry) -> std::expected<EntryId, std::errc>
 {
   auto id = new_entry_id();
