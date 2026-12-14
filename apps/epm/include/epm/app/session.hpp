@@ -1,0 +1,65 @@
+#ifndef EPM_APP_SESSION_HPP
+#define EPM_APP_SESSION_HPP
+
+#include <epm/app/entry_model.hpp>
+
+#include <QObject>
+#include <QString>
+#include <QVariantMap>
+#include <cstdint>
+#include <memory>
+
+namespace epm::app
+{
+  class Session : public QObject
+  {
+    Q_OBJECT
+    Q_PROPERTY(bool unlocked READ unlocked NOTIFY unlockedChanged)
+    Q_PROPERTY(bool vaultExists READ vaultExists NOTIFY vaultExistsChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(epm::app::EntryModel* entries READ entries CONSTANT)
+
+  public:
+    explicit Session(QString vaultPath, std::uint32_t kdfPasses = 8, std::uint32_t kdfMemoryKib = 64 * 1024,
+                     QObject* parent = nullptr);
+    ~Session() override;
+
+    [[nodiscard]] auto unlocked() const -> bool;
+    [[nodiscard]] auto vaultExists() const -> bool;
+    [[nodiscard]] auto error() const -> QString;
+    [[nodiscard]] auto entries() const -> EntryModel*;
+
+    Q_INVOKABLE bool create(const QString& password, const QString& confirm);
+    Q_INVOKABLE bool open(const QString& password);
+    Q_INVOKABLE void lock();
+    Q_INVOKABLE QVariantMap entry(int row) const;
+    Q_INVOKABLE bool saveEntry(int row, const QString& title, const QString& username, const QString& url,
+                               const QString& password, const QString& notes);
+    Q_INVOKABLE bool removeEntry(int row);
+    Q_INVOKABLE QString generatePassword() const;
+    Q_INVOKABLE void setFilter(const QString& text);
+
+  signals:
+    void unlockedChanged();
+    void vaultExistsChanged();
+    void errorChanged();
+
+  private:
+    struct State;
+
+    auto setError(const QString& text) -> void;
+    auto afterUnlock() -> void;
+    auto saveAndRefresh() -> bool;
+    auto refresh() -> void;
+
+    QString vaultPath_;
+    std::uint32_t kdfPasses_;
+    std::uint32_t kdfMemoryKib_;
+    QString filter_;
+    QString error_;
+    std::unique_ptr<State> state_;
+    EntryModel* entries_;
+  };
+}
+
+#endif

@@ -17,6 +17,7 @@ function(epm_module name)
     BASE_DIRS ${PROJECT_SOURCE_DIR} ${generated_dir}
     FILES ${arg_MODULES} ${generated_dir}/version.cppm)
   target_compile_features(${target} PUBLIC cxx_std_23)
+  target_compile_options(${target} PUBLIC $<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/utf-8>)
 
   install(TARGETS ${target} EXPORT ${target}_targets
     FILE_SET CXX_MODULES DESTINATION ${CMAKE_INSTALL_LIBDIR}/epm/${name})
