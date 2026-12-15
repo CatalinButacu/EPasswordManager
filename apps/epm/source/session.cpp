@@ -483,3 +483,66 @@ auto Session::touch() -> void
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::candidates(const QString& windowTitle, const QString& search) const -> QVariantList
+{
+  if (!state_->file)
+  {
+    return {};
+  }
+
+  const epm::vault::Vault& vault = state_->file->vault();
+  const auto all = vault.entries();
+  std::vector<const epm::vault::Entry*> found;
+  if (search.isEmpty())
+  {
+    const std::string title = windowTitle.toStdString();
+    found = epm::vault::match_window(all, title);
+  }
+  else
+  {
+    const std::string text = search.toStdString();
+    found = vault.search(text);
+  }
+
+  QVariantList rows;
+  for (const epm::vault::Entry* stored : found)
+  {
+    QVariantMap row;
+    row.insert(QStringLiteral("index"), static_cast<int>(stored - all.data()));
+    row.insert(QStringLiteral("title"), to_qstring(stored->title));
+    row.insert(QStringLiteral("username"), to_qstring(stored->username));
+    rows.append(row);
+  }
+  return rows;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::credentials(int vaultIndex) const -> std::optional<std::pair<QString, QString>>
+{
+  if (!state_->file)
+  {
+    return std::nullopt;
+  }
+  if (vaultIndex < 0)
+  {
+    return std::nullopt;
+  }
+
+  const auto all = state_->file->vault().entries();
+  const auto index = static_cast<std::size_t>(vaultIndex);
+  if (index >= all.size())
+  {
+    return std::nullopt;
+  }
+
+  const epm::vault::Entry& stored = all[index];
+  if (stored.deleted)
+  {
+    return std::nullopt;
+  }
+  return std::pair{to_qstring(stored.username), to_qstring(stored.password)};
+}
+
+// ---------------------------------------------------------------------------------------------------------------------

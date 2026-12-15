@@ -1,3 +1,4 @@
+#include <epm/app/auto_type.hpp>
 #include <epm/app/session.hpp>
 
 #include <QCoreApplication>
@@ -9,6 +10,7 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QVariant>
+#include <QWindow>
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -66,12 +68,20 @@ auto main(int argc, char* argv[]) -> int
                      }
                    });
 
+  epm::app::AutoType autoType{session};
+
   QQmlApplicationEngine engine;
-  engine.setInitialProperties({{QStringLiteral("session"), QVariant::fromValue(&session)}});
+  engine.setInitialProperties({{QStringLiteral("session"), QVariant::fromValue(&session)},
+                               {QStringLiteral("autoType"), QVariant::fromValue(&autoType)}});
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &application, []() -> void { QCoreApplication::exit(1); },
       Qt::QueuedConnection);
   engine.loadFromModule("Epm", "Main");
+  const auto roots = engine.rootObjects();
+  if (!roots.isEmpty())
+  {
+    autoType.setWindow(qobject_cast<QWindow*>(roots.first()));
+  }
   return QGuiApplication::exec();
 }
 

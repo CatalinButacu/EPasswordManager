@@ -11,6 +11,8 @@
 #include <QVariantMap>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <utility>
 
 namespace epm::app
 {
@@ -45,6 +47,9 @@ namespace epm::app
     Q_INVOKABLE void copySecret(const QString& text);
     Q_INVOKABLE void copyPassword(int row);
     Q_INVOKABLE void touch();
+    Q_INVOKABLE QVariantList candidates(const QString& windowTitle, const QString& search) const;
+
+    [[nodiscard]] auto credentials(int vaultIndex) const -> std::optional<std::pair<QString, QString>>;
 
   signals:
     void unlockedChanged();

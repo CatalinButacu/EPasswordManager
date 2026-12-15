@@ -6,7 +6,14 @@ ApplicationWindow {
   id: window
 
   required property var session
+  required property var autoType
   readonly property bool wide: width >= 720
+  property bool pendingAutoType: false
+
+  function showAutoType() {
+    window.pendingAutoType = false
+    autoTypeDialog.openFor()
+  }
 
   width: 960
   height: 680
@@ -22,9 +29,32 @@ ApplicationWindow {
 
     function onUnlockedChanged() {
       if (!window.session.unlocked) {
+        autoTypeDialog.close()
         stack.replace(null, unlockPage)
+      } else if (window.pendingAutoType) {
+        window.showAutoType()
       }
     }
+  }
+
+  Connections {
+    target: window.autoType
+
+    function onRequested() {
+      window.show()
+      window.raise()
+      window.requestActivate()
+      if (window.session.unlocked) {
+        window.showAutoType()
+      } else {
+        window.pendingAutoType = true
+      }
+    }
+  }
+
+  AutoTypeDialog {
+    id: autoTypeDialog
+    autoType: window.autoType
   }
 
   StackView {
