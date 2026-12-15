@@ -15,11 +15,13 @@ module;
 module epm.vault;
 
 import epm.crypto;
+import :text;
 
 using epm::vault::Entry;
 using epm::vault::EntryId;
 using epm::vault::Timestamp;
 using epm::vault::Vault;
+using epm::vault::detail::contains;
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -28,25 +30,6 @@ namespace
   auto now() noexcept -> Timestamp
   {
     return std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto contains(std::string_view text, std::string_view part) noexcept -> bool
-  {
-    if (part.empty())
-    {
-      return true;
-    }
-
-    const auto same = [](char a, char b) -> bool
-    {
-      const int left = std::tolower(static_cast<unsigned char>(a));
-      const int right = std::tolower(static_cast<unsigned char>(b));
-      return left == right;
-    };
-    const auto match = std::ranges::search(text, part, same);
-    return !match.empty();
   }
 }
 
