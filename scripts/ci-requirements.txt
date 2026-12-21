@@ -2,6 +2,9 @@
 # Install with: python -m pip install --only-binary=:all: --require-hashes -r scripts/ci-requirements.txt
 aqtinstall==3.3.0 \
     --hash=sha256:e88dbd87226f276fdd5d05347a44578d390d93a7f176e9476fbda0a7c9635f69
+backports-zstd==1.9.0 ; python_version < "3.14" \
+    --hash=sha256:5deb0144ceaa8f37cfbe3a41dafe421473ab2c99a48f72ffe5ec94bb7bcdfd38 \
+    --hash=sha256:da8ca536da8c9e6b87d339914708fd815489aa44c6696022e5675d98dadbf65c
 beautifulsoup4==4.15.0 \
     --hash=sha256:d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9
 brotli==1.2.1 \
