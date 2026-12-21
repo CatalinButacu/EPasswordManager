@@ -30,6 +30,8 @@ qt_add_qml_module(epm_app
     qml/EntryRow.qml
     qml/EntryView.qml
     qml/Main.qml
+    qml/TitleBar.qml
+    qml/ResizeEdges.qml
     qml/AutoTypeDialog.qml
     qml/EditPage.qml
     qml/EntriesPage.qml
@@ -45,6 +47,10 @@ qt_add_qml_module(epm_app
     qml/icons/shield.svg
     qml/icons/back.svg
     qml/icons/trash.svg
+    qml/icons/minimize.svg
+    qml/icons/maximize.svg
+    qml/icons/restore.svg
+    qml/icons/close.svg
     qml/icons/refresh.svg)
 target_link_libraries(epm_app PRIVATE epm_app_core Qt6::Quick Qt6::QuickControls2)
 

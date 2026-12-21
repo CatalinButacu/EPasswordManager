@@ -19,6 +19,9 @@ QtObject {
   readonly property color accentSoft: theme.dark ? Qt.rgba(79 / 255, 107 / 255, 237 / 255, 0.18) : "#E4E9FD"
   readonly property color accentText: theme.dark ? "#AFC0FF" : "#3045B5"
   readonly property color hoverOverlay: theme.dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.05)
+  readonly property color transparent: "transparent"
+  readonly property color closeHover: "#E81123"
+  readonly property color closeHoverText: "#FFFFFF"
 
   readonly property int controlRadius: 12
   readonly property int cardRadius: 16
@@ -28,6 +31,12 @@ QtObject {
   readonly property int tileSize: 40
   readonly property int iconSize: 24
   readonly property int rowHeight: 60
+  readonly property int windowBorderWidth: 1
+  readonly property int titleBarHeight: 40
+  readonly property int titleBarButtonWidth: 46
+  readonly property int titleBarIconSize: 16
+  readonly property int resizeEdgeWidth: 6
+  readonly property int resizeCornerSize: 12
 
   readonly property int space4: 4
   readonly property int space8: 8

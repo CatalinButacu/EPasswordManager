@@ -7,6 +7,7 @@ ApplicationWindow {
   required property var session
   required property var autoType
   readonly property bool wide: window.width >= 900
+  readonly property bool desktop: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
   property bool pendingAutoType: false
 
   function showAutoType() {
@@ -18,6 +19,7 @@ ApplicationWindow {
   height: 680
   minimumWidth: 360
   minimumHeight: 480
+  flags: window.desktop ? Qt.Window | Qt.FramelessWindowHint : Qt.Window
   visible: true
   title: "EPasswordManager"
   color: Theme.bg
@@ -55,10 +57,38 @@ ApplicationWindow {
     autoType: window.autoType
   }
 
+  TitleBar {
+    id: titleBar
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.top: parent.top
+    visible: window.desktop
+    window: Window.window
+  }
+
   StackView {
     id: stack
-    anchors.fill: parent
+    anchors.top: window.desktop ? titleBar.bottom : parent.top
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
     initialItem: unlockPage
+  }
+
+  Rectangle {
+    anchors.fill: parent
+    z: 1
+    visible: window.desktop && window.visibility !== Window.Maximized
+    enabled: false
+    color: Theme.transparent
+    border.width: Theme.windowBorderWidth
+    border.color: Theme.border
+  }
+
+  ResizeEdges {
+    id: resizeEdges
+    visible: window.desktop
+    window: Window.window
   }
 
   Component {
