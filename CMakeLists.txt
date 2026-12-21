@@ -10,6 +10,7 @@ epm_add_module(crypto 0.1)
 epm_add_module(vault 0.1)
 epm_add_module(health 0.1)
 epm_add_module(update 0.1)
+add_subdirectory(apps/epm-sign)
 
 option(EPM_BUILD_APP "Build the Qt app" ON)
 if(EPM_BUILD_APP)

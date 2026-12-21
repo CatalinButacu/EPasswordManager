@@ -10,13 +10,16 @@ endif()
 epm_module(update
   MODULES
     interface/update.cppm
+    interface/key_file.cppm
     interface/manifest.cppm
     interface/release.cppm
   SOURCES
+    source/key_file.cpp
     source/release.cpp
     source/manifest.cpp
   TESTS
     tests/version_test.cpp
     tests/manifest_test.cpp
-    tests/check_test.cpp)
+    tests/check_test.cpp
+    tests/key_file_test.cpp)
 target_link_libraries(epm_update PUBLIC epm::crypto)
