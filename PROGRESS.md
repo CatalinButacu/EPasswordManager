@@ -89,6 +89,14 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - [x] x. vault: `VaultFile` create/open/save. Header "EPMV"|format u16|passes u32|memory KiB u32|salt(16) is the AEAD associated data; save writes .tmp then renames; open rejects >32 passes or >1 GiB; create refuses an existing file. 28/28 tests Debug + Release, clang-tidy clean. Next: health module.
 - [ ] Open: rewrite `docs/design/07` at the end (now stale). Tag `crypto/v0.1.0`?
 
+### Windows C++26 module build
+
+- `windows-gcc` builds and tests crypto, vault, and health in C++26 mode with GCC contracts enabled. It uses its own build directory and the vcpkg `x64-mingw-static` triplet.
+- Use [WinLibs GCC 16.2.0 x64 UCRT](https://github.com/brechtsanders/winlibs_mingw/releases/tag/16.2.0posix-14.0.0-ucrt-r2). Extract the archive under `tools/gcc/` so the compiler is at `tools/gcc/mingw64/bin/g++.exe`.
+- In the project shell initialized by `scripts/env.ps1`, run `cmake --workflow --preset windows-gcc` with CMake 4.5 or later. This checkout has CMake at `.venv/Scripts/cmake.exe`.
+- The Windows Qt app uses MSVC. C++23 is the shared source baseline for the app and cross-platform modules.
+- Verified with GCC 16.2.0 and CMake 4.5.1. The workflow built successfully and passed all 42 module tests.
+
 ## Security checklist (tick only when a test proves it)
 
 | #   | Threat                        | Protection                                                    | Milestone     | Status |

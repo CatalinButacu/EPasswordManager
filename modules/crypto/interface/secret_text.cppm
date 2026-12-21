@@ -18,7 +18,10 @@ export namespace epm::crypto
     auto wipe(void* data, std::size_t size) noexcept -> void;
 
     template <WipeableRange R>
-    auto wipe(R& range) noexcept -> void;
+    auto wipe(R& range) noexcept -> void
+    {
+      wipe(std::ranges::data(range), std::ranges::size(range) * sizeof(std::ranges::range_value_t<R>));
+    }
 
     template <Wipeable T>
     struct WipingAllocator : std::allocator<T>
@@ -32,14 +35,6 @@ export namespace epm::crypto
     using SecretText = std::vector<char, WipingAllocator<char>>;
     using SecretBytes = std::vector<std::byte, WipingAllocator<std::byte>>;
   }
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-
-template <epm::crypto::WipeableRange R>
-auto epm::crypto::wipe(R& range) noexcept -> void
-{
-  wipe(std::ranges::data(range), std::ranges::size(range) * sizeof(std::ranges::range_value_t<R>));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

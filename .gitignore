@@ -12,3 +12,8 @@ minisign.key
 .vscode/
 *.user
 CMakeUserPresets.json
+
+# Local assistant handoff and session history
+/.assistant/
+/AGENTS.md
+/CLAUDE.md

@@ -109,6 +109,34 @@
       "binaryDir": "${sourceDir}/build/windows/Release"
     },
     {
+      "name": "windows-gcc",
+      "displayName": "Windows GCC C++26 (modules and tests)",
+      "inherits": [
+        "base",
+        "debug"
+      ],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "binaryDir": "${sourceDir}/build/windows-gcc",
+      "environment": {
+        "PATH": "${sourceDir}/tools/gcc/mingw64/bin;$penv{PATH}"
+      },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "${sourceDir}/tools/gcc/mingw64/bin/g++.exe",
+        "CMAKE_CXX_FLAGS": "-fcontracts",
+        "CMAKE_CXX_STANDARD": "26",
+        "CMAKE_CXX_STANDARD_REQUIRED": "ON",
+        "CMAKE_CXX_EXTENSIONS": "OFF",
+        "CMAKE_MAKE_PROGRAM": "$env{DevEnvDir}CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
+        "VCPKG_TARGET_TRIPLET": "x64-mingw-static",
+        "EPM_BUILD_APP": "OFF",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
       "name": "android-debug",
       "displayName": "Android Debug (untested)",
       "inherits": [
@@ -197,6 +225,10 @@
       "configurePreset": "windows-release"
     },
     {
+      "name": "windows-gcc",
+      "configurePreset": "windows-gcc"
+    },
+    {
       "name": "android-debug",
       "configurePreset": "android-debug"
     },
@@ -243,6 +275,13 @@
       }
     },
     {
+      "name": "windows-gcc",
+      "configurePreset": "windows-gcc",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
       "name": "macos-debug",
       "configurePreset": "macos-debug",
       "output": {
@@ -258,6 +297,23 @@
     }
   ],
   "workflowPresets": [
+    {
+      "name": "windows-gcc",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "windows-gcc"
+        },
+        {
+          "type": "build",
+          "name": "windows-gcc"
+        },
+        {
+          "type": "test",
+          "name": "windows-gcc"
+        }
+      ]
+    },
     {
       "name": "windows-debug",
       "steps": [
