@@ -1,6 +1,8 @@
 // AEAD: Authenticated Encryption with Associated Data
 module;
 
+#include <epm/contracts.hpp>
+
 #include <cstddef>
 #include <expected>
 #include <span>
@@ -24,10 +26,11 @@ export namespace epm::crypto
 
     [[nodiscard]] auto seal(std::span<const std::byte> key, std::span<const std::byte> plain,
                             std::span<const std::byte> associated) noexcept
-        -> std::expected<std::vector<std::byte>, std::errc>;
+        -> std::expected<std::vector<std::byte>, std::errc> EPM_PRE(key.size() == key_size);
 
     [[nodiscard]] auto open(std::span<const std::byte> key, std::span<const std::byte> sealed,
-                            std::span<const std::byte> associated) noexcept -> std::expected<SecretBuffer, std::errc>;
+                            std::span<const std::byte> associated) noexcept
+        -> std::expected<SecretBuffer, std::errc> EPM_PRE(key.size() == key_size);
   }
 }
 

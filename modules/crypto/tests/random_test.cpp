@@ -1,10 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdint>
-#include <expected>
 #include <span>
-#include <system_error>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -47,14 +44,6 @@ TEST_CASE("random_index stays below the upper bound")
     REQUIRE(index.has_value());
     CHECK(*index < 7);
   }
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-
-TEST_CASE("random_index rejects zero")
-{
-  const auto invalid_argument = std::unexpected(std::errc::invalid_argument);
-  CHECK(random_index(0) == invalid_argument);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

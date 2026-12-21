@@ -1,5 +1,7 @@
 module;
 
+#include <epm/contracts.hpp>
+
 #include <sodium.h>
 
 #include <cstddef>
@@ -27,10 +29,8 @@ auto epm::crypto::fill_random(std::span<std::byte> output) noexcept -> std::expe
 
 auto epm::crypto::random_index(std::uint32_t upper) noexcept -> std::expected<std::uint32_t, std::errc>
 {
-  if (upper == 0)
-  {
-    return std::unexpected(std::errc::invalid_argument);
-  }
+  EPM_ASSERT(upper > 0);
+
   if (sodium_init() < 0)
   {
     return std::unexpected(std::errc::state_not_recoverable);

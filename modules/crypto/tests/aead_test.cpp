@@ -101,7 +101,6 @@ TEST_CASE("open rejects wrong key and tampering")
   CHECK(open(key.bytes(), tampered_nonce, header) == bad_message);
   CHECK(open(key.bytes(), *sealed, as_bytes("HEADER")) == bad_message);
   CHECK(open(key.bytes(), too_short, header) == invalid_argument);
-  CHECK(seal(key.bytes().first(16), as_bytes("x"), {}) == invalid_argument);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 module;
 
+#include <epm/contracts.hpp>
+
 #include <cstddef>
 #include <memory>
 #include <ranges>
@@ -15,7 +17,7 @@ export namespace epm::crypto
 {
   inline namespace v0
   {
-    auto wipe(void* data, std::size_t size) noexcept -> void;
+    auto wipe(void* data, std::size_t size) noexcept -> void EPM_PRE(data != nullptr || size == 0);
 
     template <WipeableRange R>
     auto wipe(R& range) noexcept -> void

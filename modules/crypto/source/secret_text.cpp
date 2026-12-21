@@ -1,5 +1,7 @@
 module;
 
+#include <epm/contracts.hpp>
+
 #include <sodium.h>
 
 #include <cstddef>
@@ -11,8 +13,10 @@ module epm.crypto;
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-void epm::crypto::wipe(void* data, std::size_t size) noexcept
+auto epm::crypto::wipe(void* data, std::size_t size) noexcept -> void
 {
+  EPM_ASSERT(data != nullptr || size == 0);
+
   sodium_memzero(data, size);
 }
 

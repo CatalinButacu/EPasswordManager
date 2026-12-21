@@ -1,6 +1,8 @@
 // AEAD: Authenticated Encryption with Associated Data
 module;
 
+#include <epm/contracts.hpp>
+
 #include <sodium.h>
 
 #include <cstddef>
@@ -41,10 +43,8 @@ auto epm::crypto::seal(std::span<const std::byte> key, std::span<const std::byte
                        std::span<const std::byte> associated) noexcept
     -> std::expected<std::vector<std::byte>, std::errc>
 {
-  if (key.size() != key_size)
-  {
-    return std::unexpected(std::errc::invalid_argument);
-  }
+  EPM_ASSERT(key.size() == key_size);
+
   if (sodium_init() < 0)
   {
     return std::unexpected(std::errc::state_not_recoverable);
@@ -72,10 +72,8 @@ auto epm::crypto::seal(std::span<const std::byte> key, std::span<const std::byte
 auto epm::crypto::open(std::span<const std::byte> key, std::span<const std::byte> sealed,
                        std::span<const std::byte> associated) noexcept -> std::expected<SecretBuffer, std::errc>
 {
-  if (key.size() != key_size)
-  {
-    return std::unexpected(std::errc::invalid_argument);
-  }
+  EPM_ASSERT(key.size() == key_size);
+
   if (sealed.size() < seal_overhead)
   {
     return std::unexpected(std::errc::invalid_argument);

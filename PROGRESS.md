@@ -98,6 +98,7 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - Verified with GCC 16.2.0 and CMake 4.5.1. The workflow built successfully and passed all 42 module tests.
 - Contracts: header-only package `modules/contracts` (`epm::contracts`) with `EPM_PRE`, `EPM_POST`, `EPM_ASSERT`. They expand to C++26 contracts only when `__cpp_contracts` is defined; GCC links `stdc++exp`.
 - GCC 16.2 drops a `pre` declared in a module interface when the definition is in a module implementation unit (reproduced with a 3-file program). So `derive_key` has `EPM_PRE(is_valid(cost))` on the declaration for later and `EPM_ASSERT(is_valid(cost))` in the body, which checks today. Test `crypto.too low cost stops derive_key` (GCC only) proves the check fires.
+- Crypto preconditions (2026-12-21): `seal` and `open` need `key.size() == key_size`, `random_index` needs `upper > 0`, `wipe(data, size)` needs `data != nullptr || size == 0`. These replace the old `invalid_argument` returns. `open` still returns `invalid_argument` for sealed data shorter than `seal_overhead`, because that data comes from files. `fill_random`, `SecretBuffer::allocate` and `initialize` accept every input, so they have no precondition. Tests `crypto.contract stops <function>` (GCC only) cover all five. MSVC 50/50, GCC 47/47, clang-tidy clean.
 - `VaultFile::open` rejects a too-low KDF cost in the header with `bad_message`, in every build.
 - Verified 2026-12-21: MSVC Debug and Release 51/51, GCC 44/44, clang-tidy clean (`tidy.ps1` now checks only files the checks build compiles).
 
