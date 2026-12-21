@@ -18,6 +18,7 @@ epm_module(crypto
     interface/random.cppm
     interface/secret_buffer.cppm
     interface/secret_text.cppm
+    interface/sign.cppm
   SOURCES
     source/aead.cpp
     source/init.cpp
@@ -25,13 +26,15 @@ epm_module(crypto
     source/random.cpp
     source/secret_buffer.cpp
     source/secret_text.cpp
+    source/sign.cpp
   TESTS
     tests/aead_test.cpp
     tests/init_test.cpp
     tests/kdf_test.cpp
     tests/random_test.cpp
     tests/secret_buffer_test.cpp
-    tests/secret_text_test.cpp)
+    tests/secret_text_test.cpp
+    tests/sign_test.cpp)
 target_link_libraries(epm_crypto PUBLIC epm::contracts PRIVATE unofficial-sodium::sodium)
 
 if(BUILD_TESTING)
@@ -41,7 +44,7 @@ if(BUILD_TESTING)
   if(CMAKE_CXX_FLAGS MATCHES "-fcontracts")
     add_executable(epm_crypto_contract_probe tests/contract_probe.cpp)
     target_link_libraries(epm_crypto_contract_probe PRIVATE epm::crypto)
-    foreach(case IN ITEMS derive_key seal open random_index wipe)
+    foreach(case IN ITEMS derive_key seal open random_index sign wipe)
       add_test(NAME "crypto.contract stops ${case}" COMMAND epm_crypto_contract_probe ${case})
       set_tests_properties("crypto.contract stops ${case}" PROPERTIES PASS_REGULAR_EXPRESSION "contract violation")
     endforeach()

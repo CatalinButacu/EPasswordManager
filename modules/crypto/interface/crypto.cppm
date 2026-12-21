@@ -7,4 +7,5 @@ export import :kdf;
 export import :random;
 export import :secret_buffer;
 export import :secret_text;
+export import :sign;
 export import :version;

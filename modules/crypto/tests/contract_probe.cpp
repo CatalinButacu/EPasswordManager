@@ -55,6 +55,12 @@ auto main(int argc, char** argv) -> int
     [[maybe_unused]] const auto result = epm::crypto::random_index(0);
     return 0;
   }
+  if (name == "sign")
+  {
+    const std::array<std::byte, 16> secret{};
+    [[maybe_unused]] const auto result = epm::crypto::sign(secret, {});
+    return 0;
+  }
   if (name == "wipe")
   {
     epm::crypto::wipe(nullptr, 1);
