@@ -51,7 +51,7 @@ auto main(int argc, char* argv[]) -> int
   QGuiApplication application{argc, argv};
   QGuiApplication::setApplicationName(QStringLiteral("EPasswordManager"));
   QGuiApplication::setOrganizationName(QStringLiteral("EPasswordManager"));
-  QQuickStyle::setStyle(QStringLiteral("Material"));
+  QQuickStyle::setStyle(QStringLiteral("Basic"));
 
   QString vaultPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   vaultPath += QStringLiteral("/vault.epmv");

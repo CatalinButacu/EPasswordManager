@@ -1,13 +1,12 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 
 ApplicationWindow {
   id: window
 
   required property var session
   required property var autoType
-  readonly property bool wide: width >= 720
+  readonly property bool wide: window.width >= 900
   property bool pendingAutoType: false
 
   function showAutoType() {
@@ -21,8 +20,7 @@ ApplicationWindow {
   minimumHeight: 480
   visible: true
   title: "EPasswordManager"
-  Material.theme: Material.System
-  Material.accent: Material.Teal
+  color: Theme.bg
 
   Connections {
     target: window.session

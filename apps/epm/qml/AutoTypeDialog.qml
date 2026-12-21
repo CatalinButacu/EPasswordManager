@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Dialog {
@@ -25,58 +24,98 @@ Dialog {
   }
 
   modal: true
-  anchors.centerIn: parent
-  width: Math.min(parent.width - 32, 440)
+  anchors.centerIn: dialog.parent
+  width: Math.min(dialog.parent.width - 2 * Theme.space16, 440)
+  padding: Theme.space16
   title: "Fill login"
-  standardButtons: Dialog.Cancel
 
-  ColumnLayout {
-    anchors.fill: parent
-    spacing: 12
+  background: Card {}
+
+  header: Item {
+    implicitHeight: titleLabel.implicitHeight + Theme.space16
+
+    Label {
+      id: titleLabel
+
+      anchors.left: parent.left
+      anchors.leftMargin: Theme.space16
+      anchors.top: parent.top
+      anchors.topMargin: Theme.space16
+      text: dialog.title
+      color: Theme.text
+      font.pixelSize: Theme.titleSize
+      font.weight: Font.DemiBold
+    }
+  }
+
+  contentItem: ColumnLayout {
+    spacing: Theme.space12
 
     Label {
       text: dialog.chosen < 0
           ? "No login matches '" + dialog.autoType.targetTitle + "'. Search for one."
           : "Fill '" + dialog.chosenTitle + "' into '" + dialog.autoType.targetTitle + "'?"
       wrapMode: Text.Wrap
+      textFormat: Text.PlainText
+      color: Theme.muted
+      font.pixelSize: Theme.bodySize
       Layout.fillWidth: true
     }
 
-    TextField {
+    AppField {
       id: search
+
       placeholderText: "Search"
+      leadingIcon: "icons/search.svg"
       Layout.fillWidth: true
-      onTextChanged: dialog.refresh(text)
+      onTextChanged: dialog.refresh(search.text)
     }
 
     ListView {
+      id: list
+
       clip: true
       model: dialog.candidates
+      spacing: Theme.space4
       Layout.fillWidth: true
-      Layout.preferredHeight: Math.min(contentHeight, 240)
+      Layout.preferredHeight: Math.min(list.contentHeight, 240, Math.max(0, dialog.parent.height - 260))
 
-      delegate: ItemDelegate {
+      delegate: EntryRow {
+        id: candidate
+
         required property var modelData
 
-        width: ListView.view.width
-        text: modelData.username.length > 0 ? modelData.title + "  ·  " + modelData.username : modelData.title
-        highlighted: modelData.index === dialog.chosen
+        width: list.width
+        title: candidate.modelData.title
+        username: candidate.modelData.username
+        highlighted: candidate.modelData.index === dialog.chosen
         onClicked: {
-          dialog.chosen = modelData.index
-          dialog.chosenTitle = modelData.title
+          dialog.chosen = candidate.modelData.index
+          dialog.chosenTitle = candidate.modelData.title
         }
       }
+
+      ScrollBar.vertical: ScrollBar {}
     }
 
-    Button {
-      text: "Fill"
-      highlighted: true
-      enabled: dialog.chosen >= 0
+    RowLayout {
       Layout.alignment: Qt.AlignRight
-      onClicked: {
-        const index = dialog.chosen
-        dialog.close()
-        dialog.autoType.fill(index)
+      spacing: Theme.space8
+
+      AppButton {
+        kind: "secondary"
+        text: "Cancel"
+        onClicked: dialog.reject()
+      }
+
+      AppButton {
+        text: "Fill"
+        enabled: dialog.chosen >= 0
+        onClicked: {
+          const index = dialog.chosen
+          dialog.close()
+          dialog.autoType.fill(index)
+        }
       }
     }
   }

@@ -17,16 +17,35 @@ target_link_libraries(epm_app_core PUBLIC Qt6::Core Qt6::Gui PRIVATE epm::crypto
 
 qt_add_executable(epm_app source/main.cpp)
 set_target_properties(epm_app PROPERTIES OUTPUT_NAME EPasswordManager WIN32_EXECUTABLE ON)
+set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(epm_app
   URI Epm
   VERSION 1.0
   QML_FILES
+    qml/Theme.qml
+    qml/AppButton.qml
+    qml/AppField.qml
+    qml/Card.qml
+    qml/LetterTile.qml
+    qml/EntryRow.qml
+    qml/EntryView.qml
     qml/Main.qml
     qml/AutoTypeDialog.qml
     qml/EditPage.qml
     qml/EntriesPage.qml
     qml/ReportPage.qml
-    qml/UnlockPage.qml)
+    qml/UnlockPage.qml
+  RESOURCES
+    qml/icons/lock.svg
+    qml/icons/search.svg
+    qml/icons/plus.svg
+    qml/icons/eye.svg
+    qml/icons/eye-off.svg
+    qml/icons/copy.svg
+    qml/icons/shield.svg
+    qml/icons/back.svg
+    qml/icons/trash.svg
+    qml/icons/refresh.svg)
 target_link_libraries(epm_app PRIVATE epm_app_core Qt6::Quick Qt6::QuickControls2)
 
 install(TARGETS epm_app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT app)
