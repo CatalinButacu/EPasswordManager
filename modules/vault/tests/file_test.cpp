@@ -122,6 +122,36 @@ TEST_CASE("wrong password and changed bytes fail")
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+TEST_CASE("too low cost in the header is rejected")
+{
+  const auto path = fresh_path();
+  const auto password = as_bytes("master");
+  const auto bad_message = std::unexpected(std::errc::bad_message);
+  const auto zero_cost_field = [&path](std::streamoff offset) -> void
+  {
+    std::fstream file{path, std::ios::binary | std::ios::in | std::ios::out};
+    file.seekp(offset);
+    file.write("\0\0\0\0", 4);
+    file.close();
+    REQUIRE(file.good());
+  };
+
+  saved_vault(path);
+  zero_cost_field(6);
+  const auto invalid_passes = VaultFile::open(path, password);
+  CHECK(invalid_passes == bad_message);
+
+  std::filesystem::remove(path);
+  saved_vault(path);
+  zero_cost_field(10);
+  const auto invalid_memory = VaultFile::open(path, password);
+  CHECK(invalid_memory == bad_message);
+
+  std::filesystem::remove(path);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 TEST_CASE("create refuses an existing file and open needs a file")
 {
   const auto path = fresh_path();

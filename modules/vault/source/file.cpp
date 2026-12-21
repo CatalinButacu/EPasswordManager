@@ -162,10 +162,15 @@ auto VaultFile::open(std::filesystem::path path, std::span<const std::byte> pass
   {
     return std::unexpected(std::errc::bad_message);
   }
+  const KdfCost cost{*passes, *memory_kib};
+  if (!epm::crypto::is_valid(cost))
+  {
+    return std::unexpected(std::errc::bad_message);
+  }
 
   VaultFile file;
   file.path_ = std::move(path);
-  file.cost_ = KdfCost{*passes, *memory_kib};
+  file.cost_ = cost;
   std::ranges::copy(*salt, file.salt_.begin());
 
   auto key = epm::crypto::derive_key(password, file.salt_, file.cost_);
