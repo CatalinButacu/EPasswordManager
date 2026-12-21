@@ -1,6 +1,7 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
+find_dependency(epm_contracts 0.1 CONFIG)
 find_dependency(unofficial-sodium CONFIG)
 
 include("${CMAKE_CURRENT_LIST_DIR}/epm_cryptoTargets.cmake")

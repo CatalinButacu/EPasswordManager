@@ -1,6 +1,8 @@
 // KDF: Key Derivation Function
 module;
 
+#include <epm/contracts.hpp>
+
 #include <sodium.h>
 
 #include <cstddef>
@@ -26,10 +28,8 @@ static_assert(epm::crypto::kdf_moderate.memory_kib * 1024ULL == crypto_pwhash_ME
 auto epm::crypto::derive_key(std::span<const std::byte> password, std::span<const std::byte, salt_size> salt,
                              KdfCost cost) noexcept -> std::expected<SecretBuffer, std::errc>
 {
-  if (!is_valid(cost))
-  {
-    return std::unexpected(std::errc::invalid_argument);
-  }
+  EPM_ASSERT(is_valid(cost));
+
   const std::size_t memory_bytes = std::size_t{cost.memory_kib} * 1024;
 
   auto key = SecretBuffer::allocate(key_size);

@@ -1,6 +1,8 @@
 // KDF: Key Derivation Function
 module;
 
+#include <epm/contracts.hpp>
+
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -32,7 +34,8 @@ export namespace epm::crypto
     [[nodiscard]] consteval auto make_kdf_cost(std::uint32_t passes, std::uint32_t memory_kib) -> KdfCost;
 
     [[nodiscard]] auto derive_key(std::span<const std::byte> password, std::span<const std::byte, salt_size> salt,
-                                  KdfCost cost) noexcept -> std::expected<SecretBuffer, std::errc>;
+                                  KdfCost cost) noexcept
+        -> std::expected<SecretBuffer, std::errc> EPM_PRE(is_valid(cost));
   }
 }
 

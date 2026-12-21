@@ -96,24 +96,28 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 - In the project shell initialized by `scripts/env.ps1`, run `cmake --workflow --preset windows-gcc` with CMake 4.5 or later. This checkout has CMake at `.venv/Scripts/cmake.exe`.
 - The Windows Qt app uses MSVC. C++23 is the shared source baseline for the app and cross-platform modules.
 - Verified with GCC 16.2.0 and CMake 4.5.1. The workflow built successfully and passed all 42 module tests.
+- Contracts: header-only package `modules/contracts` (`epm::contracts`) with `EPM_PRE`, `EPM_POST`, `EPM_ASSERT`. They expand to C++26 contracts only when `__cpp_contracts` is defined; GCC links `stdc++exp`.
+- GCC 16.2 drops a `pre` declared in a module interface when the definition is in a module implementation unit (reproduced with a 3-file program). So `derive_key` has `EPM_PRE(is_valid(cost))` on the declaration for later and `EPM_ASSERT(is_valid(cost))` in the body, which checks today. Test `crypto.too low cost stops derive_key` (GCC only) proves the check fires.
+- `VaultFile::open` rejects a too-low KDF cost in the header with `bad_message`, in every build.
+- Verified 2026-12-21: MSVC Debug and Release 51/51, GCC 44/44, clang-tidy clean (`tidy.ps1` now checks only files the checks build compiles).
 
 ## Security checklist (tick only when a test proves it)
 
-| #   | Threat                        | Protection                                                    | Milestone     | Status |
-| --- | ----------------------------- | ------------------------------------------------------------- | ------------- | ------ |
-| S1  | Vault file stolen             | Argon2id key + XChaCha20-Poly1305                             | MVP           | tested (file_test) |
-| S2  | Offline guessing              | Argon2id cost; master password strength check                 | MVP           | open   |
-| S3  | File tampering                | AEAD over header + body; any change fails                     | MVP           | tested (crypto + file) |
-| S4  | Memory, swap, dumps           | SecretBuffer (guard pages, best-effort lock, wipe on free) | MVP           | partly |
-| S5  | Master password in Qt strings | minimize copies; wipe input buffers                           | MVP (screens) | open   |
-| S6  | Clipboard snooping            | auto-clear; exclude from clipboard history (to verify)        | MVP           | open   |
-| S7  | Malware on unlocked PC        | auto-lock (limit of all managers)                             | MVP           | open   |
-| S8  | Sync server compromised       | server sees only ciphertext                                   | M4            | open   |
-| S9  | Fake update                   | signed updates                                                | M6            | open   |
-| S10 | Supply chain                  | one library, frozen vcpkg baseline                            | now           | done   |
-| S11 | Phishing                      | exact domain match                                            | M5            | open   |
-| S12 | Own bugs                      | tests; AddressSanitizer; fuzz file reader; outside review     | ongoing       | partly |
-| S13 | Data loss                     | temp file + rename; export / backup; recovery kit             | MVP           | open   |
+| #   | Threat                        | Protection                                                 | Milestone     | Status                 |
+| --- | ----------------------------- | ---------------------------------------------------------- | ------------- | ---------------------- |
+| S1  | Vault file stolen             | Argon2id key + XChaCha20-Poly1305                          | MVP           | tested (file_test)     |
+| S2  | Offline guessing              | Argon2id cost; master password strength check              | MVP           | open                   |
+| S3  | File tampering                | AEAD over header + body; any change fails                  | MVP           | tested (crypto + file) |
+| S4  | Memory, swap, dumps           | SecretBuffer (guard pages, best-effort lock, wipe on free) | MVP           | partly                 |
+| S5  | Master password in Qt strings | minimize copies; wipe input buffers                        | MVP (screens) | open                   |
+| S6  | Clipboard snooping            | auto-clear; exclude from clipboard history (to verify)     | MVP           | open                   |
+| S7  | Malware on unlocked PC        | auto-lock (limit of all managers)                          | MVP           | open                   |
+| S8  | Sync server compromised       | server sees only ciphertext                                | M4            | open                   |
+| S9  | Fake update                   | signed updates                                             | M6            | open                   |
+| S10 | Supply chain                  | one library, frozen vcpkg baseline                         | now           | done                   |
+| S11 | Phishing                      | exact domain match                                         | M5            | open                   |
+| S12 | Own bugs                      | tests; AddressSanitizer; fuzz file reader; outside review  | ongoing       | partly                 |
+| S13 | Data loss                     | temp file + rename; export / backup; recovery kit          | MVP           | open                   |
 
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
 - [ ] 8. Build and run on the phone over USB (ADB)

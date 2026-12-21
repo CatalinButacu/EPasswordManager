@@ -5,13 +5,13 @@
 #include <expected>
 #include <span>
 #include <string_view>
-#include <system_error>
 
 #include <catch2/catch_test_macros.hpp>
 
 import epm.crypto;
 
 using epm::crypto::derive_key;
+using epm::crypto::is_valid;
 using epm::crypto::KdfCost;
 using epm::crypto::salt_size;
 
@@ -66,9 +66,9 @@ TEST_CASE("different input gives different key")
 
 TEST_CASE("too low cost is rejected")
 {
-  const std::array<std::byte, salt_size> salt{};
-  const auto invalid_argument = std::unexpected(std::errc::invalid_argument);
-  CHECK(derive_key(as_bytes("x"), salt, KdfCost{0, 8}) == invalid_argument);
+  STATIC_REQUIRE_FALSE(is_valid(KdfCost{0, 8}));
+  STATIC_REQUIRE_FALSE(is_valid(KdfCost{1, 7}));
+  STATIC_REQUIRE(is_valid(KdfCost{1, 8}));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

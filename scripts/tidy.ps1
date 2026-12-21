@@ -13,7 +13,11 @@ try {
   & $cmake --build --preset checks | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'build of the checks build failed' }
 
-  $files = git ls-files --cached --others --exclude-standard -- '*.cpp' '*.cppm'
+  $commands = Get-Content 'build\checks\compile_commands.json' -Raw | ConvertFrom-Json
+  $compiled = $commands | ForEach-Object { $_ } | ForEach-Object { [System.IO.Path]::GetFullPath($_.file) }
+  $files = git ls-files --cached --others --exclude-standard -- '*.cpp' '*.cppm' |
+    Where-Object { $compiled -contains [System.IO.Path]::GetFullPath((Join-Path $projectRoot $_)) }
+  if (-not $files) { throw 'no compiled source files found for clang-tidy' }
   $arguments = @('-p', 'build\checks', '--quiet')
   if ($Fix) { $arguments += '--fix-errors' }
   & $clangTidy @arguments $files
