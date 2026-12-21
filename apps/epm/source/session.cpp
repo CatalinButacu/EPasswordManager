@@ -35,6 +35,8 @@ using epm::crypto::SecretText;
 
 struct Session::State
 {
+  auto saveAndRefresh(Session& session, epm::vault::Vault next) -> bool;
+
   std::optional<epm::vault::VaultFile> file;
 };
 
@@ -274,16 +276,16 @@ auto Session::saveEntry(int row, const QString& title, const QString& username, 
   entry.password = to_secret(password);
   entry.notes = to_secret(notes);
 
-  epm::vault::Vault& vault = state_->file->vault();
+  epm::vault::Vault next = state_->file->vault();
   if (row < 0)
   {
-    const auto added = vault.add(std::move(entry));
+    const auto added = next.add(std::move(entry));
     if (!added)
     {
       setError(message(added.error()));
       return false;
     }
-    return saveAndRefresh();
+    return state_->saveAndRefresh(*this, std::move(next));
   }
 
   const int index = entries_->vaultIndex(row);
@@ -291,15 +293,15 @@ auto Session::saveEntry(int row, const QString& title, const QString& username, 
   {
     return false;
   }
-  const auto all = vault.entries();
+  const auto all = next.entries();
   entry.id = all[static_cast<std::size_t>(index)].id;
-  const auto updated = vault.update(std::move(entry));
+  const auto updated = next.update(std::move(entry));
   if (!updated)
   {
     setError(message(updated.error()));
     return false;
   }
-  return saveAndRefresh();
+  return state_->saveAndRefresh(*this, std::move(next));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -316,16 +318,16 @@ auto Session::removeEntry(int row) -> bool
     return false;
   }
 
-  epm::vault::Vault& vault = state_->file->vault();
-  const auto all = vault.entries();
+  epm::vault::Vault next = state_->file->vault();
+  const auto all = next.entries();
   const epm::vault::EntryId id = all[static_cast<std::size_t>(index)].id;
-  const auto removed = vault.remove(id);
+  const auto removed = next.remove(id);
   if (!removed)
   {
     setError(message(removed.error()));
     return false;
   }
-  return saveAndRefresh();
+  return state_->saveAndRefresh(*this, std::move(next));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -373,16 +375,16 @@ auto Session::afterUnlock() -> void
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto Session::saveAndRefresh() -> bool
+auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next) -> bool
 {
-  const auto saved = state_->file->save();
+  const auto saved = file->save(std::move(next));
   if (!saved)
   {
-    setError(message(saved.error()));
+    session.setError(message(saved.error()));
     return false;
   }
-  setError({});
-  refresh();
+  session.setError({});
+  session.refresh();
   return true;
 }
 

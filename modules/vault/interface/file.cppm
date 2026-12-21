@@ -35,8 +35,8 @@ export namespace epm::vault
       [[nodiscard]] static auto open(std::filesystem::path path, std::span<const std::byte> password)
           -> std::expected<VaultFile, std::errc>;
 
-      [[nodiscard]] auto save() -> std::expected<void, std::errc>;
-      [[nodiscard]] auto vault() noexcept -> Vault&;
+      [[nodiscard]] auto save(Vault next) -> std::expected<void, std::errc>;
+      [[nodiscard]] auto vault() const noexcept -> const Vault&;
 
     private:
       VaultFile() = default;

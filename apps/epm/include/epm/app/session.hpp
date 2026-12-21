@@ -61,7 +61,6 @@ namespace epm::app
 
     auto setError(const QString& text) -> void;
     auto afterUnlock() -> void;
-    auto saveAndRefresh() -> bool;
     auto refresh() -> void;
 
     QString vaultPath_;

@@ -118,7 +118,7 @@ Rules: one repo, versioned modules in `modules/<name>`, namespace `epm::<name>`,
 | S10 | Supply chain                  | one library, frozen vcpkg baseline                         | now           | done                   |
 | S11 | Phishing                      | exact domain match                                         | M5            | open                   |
 | S12 | Own bugs                      | tests; AddressSanitizer; fuzz file reader; outside review  | ongoing       | partly                 |
-| S13 | Data loss                     | temp file + rename; export / backup; recovery kit          | MVP           | open                   |
+| S13 | Data loss                     | temp file + disk flush + rename; one .bak; export, recovery kit later | MVP | partly (file_test) |
 
 - [ ] 7. Install JDK, Android SDK/NDK, Qt for Android in `tools/`
 - [ ] 8. Build and run on the phone over USB (ADB)

@@ -3,15 +3,30 @@ module;
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <expected>
 #include <filesystem>
 #include <fstream>
 #include <ios>
 #include <iterator>
+#include <memory>
 #include <span>
 #include <system_error>
 #include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <io.h>
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 module epm.vault;
 
@@ -53,11 +68,13 @@ namespace
 
   // -------------------------------------------------------------------------------------------------------------------
 
-  auto write_part(std::ofstream& file, std::span<const std::byte> part) -> void
+  struct FileCloser
   {
-    const auto* data = reinterpret_cast<const char*>(part.data());
-    file.write(data, static_cast<std::streamsize>(part.size()));
-  }
+    auto operator()(std::FILE* file) const noexcept -> void
+    {
+      std::fclose(file);
+    }
+  };
 
   // -------------------------------------------------------------------------------------------------------------------
 
@@ -66,23 +83,94 @@ namespace
   {
     auto temporary = path;
     temporary += ".tmp";
+    const auto* temporary_name = temporary.c_str();
+#if defined(_WIN32)
+    std::unique_ptr<std::FILE, FileCloser> file{_wfopen(temporary_name, L"wb")};
+#else
+    std::unique_ptr<std::FILE, FileCloser> file{std::fopen(temporary_name, "wb")};
+#endif
+    const auto fail = [&file, &temporary]() -> std::expected<void, std::errc>
     {
-      std::ofstream file{temporary, std::ios::binary | std::ios::trunc};
-      write_part(file, header);
-      write_part(file, sealed);
-      file.flush();
-      if (!file)
-      {
-        return std::unexpected(std::errc::io_error);
-      }
+      file.reset();
+      std::error_code ignored;
+      std::filesystem::remove(temporary, ignored);
+      return std::unexpected(std::errc::io_error);
+    };
+    if (!file)
+    {
+      return fail();
+    }
+
+    auto* stream = file.get();
+    const auto* header_data = header.data();
+    const auto header_size = header.size();
+    const auto header_written = std::fwrite(header_data, 1, header_size, stream);
+    if (header_written != header_size)
+    {
+      return fail();
+    }
+    const auto* sealed_data = sealed.data();
+    const auto sealed_size = sealed.size();
+    const auto sealed_written = std::fwrite(sealed_data, 1, sealed_size, stream);
+    if (sealed_written != sealed_size)
+    {
+      return fail();
+    }
+    const auto flushed = std::fflush(stream);
+    if (flushed != 0)
+    {
+      return fail();
+    }
+#if defined(_WIN32)
+    const auto descriptor = _fileno(stream);
+    const auto synced = _commit(descriptor);
+#else
+    const auto descriptor = fileno(stream);
+    const auto synced = fsync(descriptor);
+#endif
+    if (synced != 0)
+    {
+      return fail();
+    }
+    auto* closing = file.release();
+    const auto closed = std::fclose(closing);
+    if (closed != 0)
+    {
+      return fail();
     }
 
     std::error_code error;
+    const auto exists = std::filesystem::exists(path, error);
+    if (error)
+    {
+      return fail();
+    }
+    if (exists)
+    {
+      auto backup = path;
+      backup += ".bak";
+      const auto copied =
+          std::filesystem::copy_file(path, backup, std::filesystem::copy_options::overwrite_existing, error);
+      if (!copied)
+      {
+        return fail();
+      }
+    }
+
+#if defined(_WIN32)
+    const auto* path_name = path.c_str();
+    const auto moved = MoveFileExW(temporary_name, path_name, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (!moved)
+    {
+      return fail();
+    }
+#else
     std::filesystem::rename(temporary, path, error);
     if (error)
     {
-      return std::unexpected(std::errc::io_error);
+      return fail();
     }
+#endif
     return {};
   }
 }
@@ -114,7 +202,7 @@ auto VaultFile::create(std::filesystem::path path, std::span<const std::byte> pa
   }
   file.key_ = std::move(*key);
 
-  const auto saved = file.save();
+  const auto saved = file.save(Vault{});
   if (!saved)
   {
     return std::unexpected(saved.error());
@@ -198,21 +286,29 @@ auto VaultFile::open(std::filesystem::path path, std::span<const std::byte> pass
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto VaultFile::save() -> std::expected<void, std::errc>
+auto VaultFile::save(Vault next) -> std::expected<void, std::errc>
 {
   const auto header = header_bytes(cost_, salt_);
-  const auto body = epm::vault::encode(vault_.entries());
-  const auto sealed = epm::crypto::seal(key_.bytes(), body, header);
+  const auto entries = next.entries();
+  const auto body = epm::vault::encode(entries);
+  const auto key = key_.bytes();
+  const auto sealed = epm::crypto::seal(key, body, header);
   if (!sealed)
   {
     return std::unexpected(sealed.error());
   }
-  return write_file(path_, header, *sealed);
+  const auto saved = write_file(path_, header, *sealed);
+  if (!saved)
+  {
+    return std::unexpected(saved.error());
+  }
+  vault_ = std::move(next);
+  return {};
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto VaultFile::vault() noexcept -> Vault&
+auto VaultFile::vault() const noexcept -> const Vault&
 {
   return vault_;
 }
