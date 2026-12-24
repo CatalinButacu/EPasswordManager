@@ -1,0 +1,2 @@
+[Run]
+Filename: "{app}\@epm_installer_bindir@\EPasswordManager.exe"; Description: "{cm:LaunchProgram,@EPM_INSTALL_NAME@}"; Flags: nowait postinstall; Components: app

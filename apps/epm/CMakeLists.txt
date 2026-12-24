@@ -1,7 +1,7 @@
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2)
 qt_standard_project_setup(REQUIRES 6.12)
 
-set(EPM_UPDATE_PUBLIC_KEY "" CACHE STRING "Ed25519 update public key, 64 hex chars")
+set(EPM_UPDATE_PUBLIC_KEY "$ENV{EPM_UPDATE_PUBLIC_KEY}" CACHE STRING "Ed25519 update public key, 64 hex chars")
 if(NOT EPM_UPDATE_PUBLIC_KEY STREQUAL "")
   string(LENGTH "${EPM_UPDATE_PUBLIC_KEY}" update_key_length)
   if(NOT update_key_length EQUAL 64 OR NOT EPM_UPDATE_PUBLIC_KEY MATCHES "^[0-9a-f]+$")
@@ -20,6 +20,9 @@ add_library(epm_app_core STATIC
   source/update_checker.cpp)
 target_include_directories(epm_app_core PUBLIC include)
 target_compile_features(epm_app_core PUBLIC cxx_std_23)
+target_compile_definitions(epm_app_core PRIVATE
+  EPM_UPDATE_BASE_URL="${epm_update_base_url}"
+  EPM_UPDATE_ALLOW_LOOPBACK=$<BOOL:${EPM_TEST_PROFILE}>)
 if(WIN32)
   target_compile_definitions(epm_app_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()

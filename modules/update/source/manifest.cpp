@@ -2,6 +2,7 @@
 module;
 
 #include <algorithm>
+#include <charconv>
 #include <compare>
 #include <cstddef>
 #include <expected>
@@ -38,11 +39,68 @@ namespace
     return std::ranges::all_of(text, [](char ch) noexcept -> bool
                                { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); });
   }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto valid_url(std::string_view url, bool allow_loopback) noexcept -> bool
+  {
+    if (url.starts_with("https://"))
+    {
+      return true;
+    }
+
+    constexpr std::string_view prefix = "http://127.0.0.1:";
+    if (!allow_loopback || !url.starts_with(prefix))
+    {
+      return false;
+    }
+
+    url.remove_prefix(prefix.size());
+    const auto port = url.substr(0, url.find_first_of("/?#"));
+    unsigned short number = 0;
+    const auto* end = port.data() + port.size();
+    const auto result = std::from_chars(port.data(), end, number);
+    return result.ec == std::errc{} && result.ptr == end && number != 0;
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  struct PackageFields
+  {
+    std::string_view url;
+    std::string_view sha256;
+    std::string_view size;
+  };
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto parse_package(PackageFields fields, bool allow_loopback)
+      -> std::expected<std::optional<epm::update::Package>, std::errc>
+  {
+    if (fields.url.empty() && fields.sha256.empty() && fields.size.empty())
+    {
+      return std::nullopt;
+    }
+    if (!valid_url(fields.url, allow_loopback) || !is_sha256(fields.sha256) || fields.size.empty())
+    {
+      return std::unexpected(std::errc::bad_message);
+    }
+
+    std::size_t size = 0;
+    const auto* end = fields.size.data() + fields.size.size();
+    const auto result = std::from_chars(fields.size.data(), end, size);
+    if (result.ec != std::errc{} || result.ptr != end || size == 0 || size > 536'870'912)
+    {
+      return std::unexpected(std::errc::bad_message);
+    }
+
+    return epm::update::Package{std::string{fields.url}, std::string{fields.sha256}, size};
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto epm::update::parse_manifest(std::string_view text) -> std::expected<Manifest, std::errc>
+auto epm::update::parse_manifest(std::string_view text, bool allow_loopback) -> std::expected<Manifest, std::errc>
 {
   const auto bad_message = std::unexpected(std::errc::bad_message);
   if (text.size() > 4096 || !is_printable(text))
@@ -52,8 +110,8 @@ auto epm::update::parse_manifest(std::string_view text) -> std::expected<Manifes
 
   std::string_view product;
   std::string_view version_text;
-  std::string_view url;
-  std::string_view sha256;
+  PackageFields windows;
+  PackageFields android;
   std::string_view notes;
   while (!text.empty())
   {
@@ -86,13 +144,29 @@ auto epm::update::parse_manifest(std::string_view text) -> std::expected<Manifes
     {
       field = &version_text;
     }
-    else if (key == "url")
+    else if (key == "windows-url")
     {
-      field = &url;
+      field = &windows.url;
     }
-    else if (key == "sha256")
+    else if (key == "windows-sha256")
     {
-      field = &sha256;
+      field = &windows.sha256;
+    }
+    else if (key == "windows-size")
+    {
+      field = &windows.size;
+    }
+    else if (key == "android-url")
+    {
+      field = &android.url;
+    }
+    else if (key == "android-sha256")
+    {
+      field = &android.sha256;
+    }
+    else if (key == "android-size")
+    {
+      field = &android.size;
     }
     else if (key == "notes")
     {
@@ -106,26 +180,27 @@ auto epm::update::parse_manifest(std::string_view text) -> std::expected<Manifes
     *field = value;
   }
 
-  if (product != product_name || !url.starts_with("https://") || !is_sha256(sha256) ||
-      (!notes.empty() && !notes.starts_with("https://")))
+  if (product != product_name || (!notes.empty() && !valid_url(notes, allow_loopback)))
   {
     return bad_message;
   }
 
   const auto version = parse_version(version_text);
-  if (!version)
+  auto windows_package = parse_package(windows, allow_loopback);
+  auto android_package = parse_package(android, allow_loopback);
+  if (!version || !windows_package || !android_package || (!*windows_package && !*android_package))
   {
     return bad_message;
   }
 
-  return Manifest{*version, std::string{url}, std::string{sha256}, std::string{notes}};
+  return Manifest{*version, std::move(*windows_package), std::move(*android_package), std::string{notes}};
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
 auto epm::update::check(std::span<const std::byte> manifest, std::span<const std::byte> signature,
-                        std::span<const std::byte, epm::crypto::sign_public_size> public_key, Version current)
-    -> std::expected<std::optional<Manifest>, std::errc>
+                        std::span<const std::byte, epm::crypto::sign_public_size> public_key, Version current,
+                        Platform platform, bool allow_loopback) -> std::expected<std::optional<Update>, std::errc>
 {
   if (signature.size() != epm::crypto::signature_size)
   {
@@ -139,17 +214,19 @@ auto epm::update::check(std::span<const std::byte> manifest, std::span<const std
   }
 
   const std::string_view text{reinterpret_cast<const char*>(manifest.data()), manifest.size()};
-  auto parsed = parse_manifest(text);
+  auto parsed = parse_manifest(text, allow_loopback);
   if (!parsed)
   {
     return std::unexpected(parsed.error());
   }
-  if (parsed->version <= current)
+  auto& package = platform == Platform::windows ? parsed->windows : parsed->android;
+  if (parsed->version <= current || !package)
   {
     return std::nullopt;
   }
 
-  return std::move(*parsed);
+  return Update{parsed->version, std::move(package->url), std::move(package->sha256), package->size,
+                std::move(parsed->notes)};
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

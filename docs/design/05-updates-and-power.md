@@ -1,4 +1,4 @@
-# Design 05 — Automatic updates, automatic sync, low power
+# Design 05 â€” Automatic updates, automatic sync, low power
 
 Status: **draft, waiting for owner approval**
 Date: 2026-12-13
@@ -73,8 +73,8 @@ This comes before autofill step 2. Each step ends with its proof.
 | - | ---- | ----- | ----- |
 | 1 | Windows installer: per user, no admin, vault kept on uninstall (CPack + Inno Setup) | install, start, uninstall of a test build | done |
 | 2 | Release script builds the installer and its checksum | `scripts/ci.ps1` | done |
-| 3 | One signed manifest with URL, SHA-256 and size for each platform; a release build fails without the public key | unit tests | |
-| 4 | Windows self-update: download, check, install silently, restart | test build 0.1.0 becomes 0.1.1; wrong hash, wrong signature and older version are refused | |
+| 3 | One signed manifest with URL, SHA-256 and size for each platform (`scripts/make-manifest.ps1`) | unit tests | done; a tag build does not yet fail without the key |
+| 4 | Windows self-update: download, check, install silently, restart | test build 0.1.0 becomes 0.1.1; wrong hash, wrong signature and older version are refused | built, unit tests and silent restart pass; full run waits for a test key |
 | 5 | Android release APK (owner keystore) and in-app update through `PackageInstaller` | the same on the emulator | |
 
 - NSIS (design 01) is replaced by Inno Setup, because CPack's NSIS script asks for administrator rights.

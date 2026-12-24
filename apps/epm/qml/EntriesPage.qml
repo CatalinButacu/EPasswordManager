@@ -277,13 +277,33 @@ Page {
             Layout.fillWidth: true
           }
 
+          ProgressBar {
+            visible: page.updates.busy
+            value: page.updates.progress
+            Layout.fillWidth: true
+          }
+
+          Label {
+            visible: page.updates.error !== ""
+            text: page.updates.error
+            color: Theme.text
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+          }
+
           Flow {
             Layout.fillWidth: true
             spacing: Theme.space8
 
             AppButton {
-              text: "Download"
-              onClicked: page.updates.openDownload()
+              text: page.updates.canInstall ? "Update now" : "Download"
+              enabled: !page.updates.busy
+              onClicked: {
+                if (page.updates.canInstall)
+                  page.updates.installUpdate()
+                else
+                  page.updates.openDownload()
+              }
             }
 
             AppButton {
@@ -296,6 +316,7 @@ Page {
             AppButton {
               kind: "ghost"
               text: "Skip"
+              enabled: !page.updates.busy
               onClicked: page.updates.skip()
             }
           }

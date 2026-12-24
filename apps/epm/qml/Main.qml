@@ -58,6 +58,30 @@ ApplicationWindow {
     autoType: window.autoType
   }
 
+  Connections {
+    target: window.updates
+
+    function onInstallChanged() {
+      if (!window.session.unlocked && window.updates.error !== "")
+        updateError.open()
+    }
+  }
+
+  Dialog {
+    id: updateError
+    anchors.centerIn: parent
+    modal: true
+    title: "Update failed"
+    standardButtons: Dialog.Ok
+    width: Math.min(parent.width - 2 * Theme.space16, 420)
+
+    Label {
+      width: updateError.availableWidth
+      text: window.updates.error
+      wrapMode: Text.Wrap
+    }
+  }
+
   TitleBar {
     id: titleBar
     anchors.left: parent.left
