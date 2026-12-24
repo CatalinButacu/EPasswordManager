@@ -33,6 +33,7 @@ namespace
   using sync::Store;
 
   constexpr std::string_view device_path = "/v1/devices/";
+  constexpr std::string_view since_path = "/v1/vault/since/";
 
   // -------------------------------------------------------------------------------------------------------------------
 
@@ -84,7 +85,6 @@ namespace
       return std::unexpected("signature");
     }
 
-    // Unsigned subtraction keeps the distance representable even across the signed range.
     const auto high = std::max(time, request.now);
     const auto low = std::min(time, request.now);
     if (static_cast<std::uint64_t>(high) - static_cast<std::uint64_t>(low) > sync::max_clock_skew_seconds)
@@ -174,13 +174,10 @@ namespace
 
   // -------------------------------------------------------------------------------------------------------------------
 
-  auto add_device(const HttpRequest& request, Store& store, const DeviceRecord& device) -> HttpResponse
+  auto code_hash(std::string_view code) -> std::string
   {
-    if (!store.add_device(device))
-    {
-      return error(request, 500, "device");
-    }
-    return reply(request, 201, {{"account", device.account}, {"device", device.device}});
+    const auto digest = crypto::sha256(std::as_bytes(std::span(code)));
+    return crypto::to_hex(digest);
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -193,9 +190,10 @@ namespace
     {
       return std::move(device.error());
     }
-    if (!store.count_new_account(request.now / 86400, sync::max_new_accounts_per_day))
+    const auto invite = sync::normalize_pairing_code(body.at("invite").get_ref<const std::string&>());
+    if (!invite)
     {
-      return error(request, 429, "accounts");
+      return error(request, 403, "invite");
     }
     if (!assign_device_id(*device))
     {
@@ -207,7 +205,11 @@ namespace
       return error(request, 500, "account");
     }
     device->account = std::move(*account);
-    return add_device(request, store, *device);
+    if (!store.create_account(code_hash(*invite), *device))
+    {
+      return error(request, 403, "invite");
+    }
+    return reply(request, 201, {{"account", device->account}, {"device", device->device}});
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -220,6 +222,26 @@ namespace
       return error(request, 404, "vault");
     }
     return reply(request, 200, {{"revision", vault->revision}, {"blob", vault->blob}});
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto get_vault_since(const HttpRequest& request, Store& store, std::string_view account, std::string_view since)
+      -> HttpResponse
+  {
+    std::uint64_t known = 0;
+    const auto end = since.data() + since.size();
+    const auto result = std::from_chars(since.data(), end, known);
+    if (result.ec != std::errc{} || result.ptr != end)
+    {
+      return error(request, 400, "revision");
+    }
+    const auto revision = store.load_revision(account);
+    if (!revision)
+    {
+      return error(request, 404, "account");
+    }
+    return *revision == known ? reply(request, 204) : get_vault(request, store, account);
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -246,18 +268,14 @@ namespace
     const auto revision = store.store_vault(account, base.get<std::uint64_t>(), std::move(blob));
     if (!revision)
     {
-      const auto current = store.load_vault(account);
-      return reply(request, 409, {{"revision", current ? current->revision : 0}});
+      const auto current = store.load_revision(account);
+      if (!current)
+      {
+        return error(request, 404, "account");
+      }
+      return reply(request, 409, {{"revision", *current}});
     }
     return reply(request, 200, {{"revision", *revision}});
-  }
-
-  // -------------------------------------------------------------------------------------------------------------------
-
-  auto pairing_hash(std::string_view code) -> std::string
-  {
-    const auto digest = crypto::sha256(std::as_bytes(std::span(code)));
-    return crypto::to_hex(digest);
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -275,7 +293,7 @@ namespace
       return error(request, 500, "pairing");
     }
     const auto expires = request.now + sync::pairing_ttl_seconds;
-    store.add_pairing(pairing_hash(*normalized), account, expires);
+    store.add_pairing(code_hash(*normalized), account, expires);
     return reply(request, 201, {{"code", *code}, {"expires", expires}});
   }
 
@@ -298,13 +316,17 @@ namespace
     {
       return error(request, 401, "pairing");
     }
-    auto account = store.take_pairing(pairing_hash(*code), request.now);
+    auto account = store.take_pairing(code_hash(*code), request.now);
     if (!account)
     {
       return error(request, 401, "pairing");
     }
     device->account = std::move(*account);
-    return add_device(request, store, *device);
+    if (!store.add_device(*device))
+    {
+      return error(request, 401, "pairing");
+    }
+    return reply(request, 201, {{"account", device->account}, {"device", device->device}});
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -351,15 +373,18 @@ auto epm::sync::handle(const HttpRequest& request, Store& store) -> HttpResponse
 
     const auto id = path.starts_with(device_path) ? path.substr(device_path.size()) : std::string_view{};
     const bool device_path_matched = !id.empty() && id.find('/') == std::string_view::npos;
+    const bool since = path.starts_with(since_path);
     const bool vault = path == "/v1/vault";
     const bool pairing = path == "/v1/pairing";
     const bool devices = path == "/v1/devices";
-    if (!vault && !pairing && !devices && !device_path_matched && path != "/v1/accounts")
+    const bool accounts = path == "/v1/accounts";
+    if (!vault && !since && !pairing && !devices && !device_path_matched && !accounts)
     {
       return error(request, 404, "path");
     }
-    if (!((vault && (method == "GET" || method == "PUT")) || (pairing && method == "POST") ||
-          (devices && method == "GET") || (device_path_matched && method == "DELETE")))
+    if (!((vault && (method == "GET" || method == "PUT")) || (since && method == "GET") ||
+          (pairing && method == "POST") || (devices && method == "GET") ||
+          ((accounts || device_path_matched) && method == "DELETE")))
     {
       return error(request, 405, "method");
     }
@@ -370,9 +395,26 @@ auto epm::sync::handle(const HttpRequest& request, Store& store) -> HttpResponse
       return std::move(device.error());
     }
     const auto& account = device->account;
+    if (accounts)
+    {
+      store.delete_account(account, device->device);
+      return reply(request, 204);
+    }
+    if (since)
+    {
+      return get_vault_since(request, store, account, path.substr(since_path.size()));
+    }
+    if (vault && method == "PUT")
+    {
+      return put_vault(request, store, account);
+    }
+    if (!store.load_revision(account))
+    {
+      return error(request, 404, "account");
+    }
     if (vault)
     {
-      return method == "GET" ? get_vault(request, store, account) : put_vault(request, store, account);
+      return get_vault(request, store, account);
     }
     if (pairing)
     {

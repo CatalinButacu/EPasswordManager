@@ -11,7 +11,10 @@
 #include <aws/dynamodb/model/GetItemRequest.h>
 #include <aws/dynamodb/model/PutItemRequest.h>
 #include <aws/dynamodb/model/QueryRequest.h>
-#include <aws/dynamodb/model/UpdateItemRequest.h>
+#include <aws/dynamodb/model/TransactWriteItemsRequest.h>
+#include <aws/dynamodb/model/TransactionCanceledException.h>
+
+// ---------------------------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -133,16 +136,39 @@ namespace
 
   // -------------------------------------------------------------------------------------------------------------------
 
-  template <class Outcome>
-  auto applied(const Outcome& outcome, const char* operation) -> bool
+  auto transact(const Aws::DynamoDB::DynamoDBClient& client, const model::TransactWriteItemsRequest& request,
+                const char* operation) -> bool
   {
-    if (!outcome.IsSuccess() &&
-        outcome.GetError().GetErrorType() == Aws::DynamoDB::DynamoDBErrors::CONDITIONAL_CHECK_FAILED)
+    const auto outcome = client.TransactWriteItems(request);
+    if (outcome.IsSuccess())
     {
-      return false;
+      return true;
     }
-    require_success(outcome, operation);
-    return true;
+    auto error = outcome.GetError();
+    if (error.GetErrorType() == Aws::DynamoDB::DynamoDBErrors::TRANSACTION_CANCELED)
+    {
+      const auto canceled = error.GetModeledError<model::TransactionCanceledException>();
+      const auto& reasons = canceled.GetCancellationReasons();
+      if (reasons.size() == request.GetTransactItems().size() && !reasons.empty() &&
+          reasons.front().GetCode() == "ConditionalCheckFailed")
+      {
+        bool only_first = true;
+        for (std::size_t i = 1; i < reasons.size(); ++i)
+        {
+          if (reasons[i].GetCode() != "None")
+          {
+            only_first = false;
+            break;
+          }
+        }
+        if (only_first)
+        {
+          return false;
+        }
+      }
+      throw std::runtime_error(std::string("DynamoDB ") + operation + ": " + error.GetMessage().c_str());
+    }
+    throw std::runtime_error(std::string("DynamoDB ") + operation + ": " + error.GetExceptionName().c_str());
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -158,10 +184,11 @@ namespace
 
   // -------------------------------------------------------------------------------------------------------------------
 
-  auto delete_item(const Aws::DynamoDB::DynamoDBClient& client, const Aws::String& table, Attributes keys) -> Attributes
+  auto delete_item(const Aws::DynamoDB::DynamoDBClient& client, const Aws::String& table, Attributes keys,
+                   model::ReturnValue values = model::ReturnValue::NONE) -> Attributes
   {
     model::DeleteItemRequest request;
-    request.WithTableName(table).WithKey(std::move(keys)).WithReturnValues(model::ReturnValue::ALL_OLD);
+    request.WithTableName(table).WithKey(std::move(keys)).WithReturnValues(values);
     const auto outcome = client.DeleteItem(request);
     require_success(outcome, "DeleteItem");
     return outcome.GetResult().GetAttributes();
@@ -198,30 +225,56 @@ auto epm::sync::DynamoStore::client_configuration() -> Aws::DynamoDB::DynamoDBCl
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto epm::sync::DynamoStore::count_new_account(std::int64_t day, std::uint32_t limit) -> bool
+auto epm::sync::DynamoStore::create_account(std::string_view invite_hash, const DeviceRecord& device) -> bool
 {
-  if (limit == 0)
+  model::Delete invite;
+  invite.WithTableName(table_)
+      .WithKey(key("invite#" + std::string(invite_hash), "invite"))
+      .WithConditionExpression("attribute_exists(pk)");
+  auto head = key(account_key(device.account), "head");
+  head.emplace("revision", number(0));
+  model::Put new_head;
+  new_head.WithTableName(table_).WithItem(std::move(head)).WithConditionExpression("attribute_not_exists(pk)");
+  model::Put new_device;
+  new_device.WithTableName(table_).WithItem(device_item(device)).WithConditionExpression("attribute_not_exists(pk)");
+
+  model::TransactWriteItemsRequest request;
+  request.AddTransactItems(model::TransactWriteItem{}.WithDelete(std::move(invite)))
+      .AddTransactItems(model::TransactWriteItem{}.WithPut(std::move(new_head)))
+      .AddTransactItems(model::TransactWriteItem{}.WithPut(std::move(new_device)));
+  return transact(client_, request, "TransactWriteItems create account");
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto epm::sync::DynamoStore::delete_account(std::string_view account, std::string_view caller) -> void
+{
+  const auto pk = account_key(account);
+  delete_item(client_, table_, key(pk, "head"));
+  delete_item(client_, table_, key(pk, "vault"));
+  for (const auto& device : list_devices(account))
   {
-    return false;
+    if (device.device != caller)
+    {
+      delete_item(client_, table_, key(pk, device_key(device.device)));
+    }
   }
-  model::UpdateItemRequest request;
-  request.WithTableName(table_)
-      .WithKey(key("stat", "day#" + std::to_string(day)))
-      .WithUpdateExpression("ADD #count :one")
-      .WithConditionExpression("attribute_not_exists(#count) OR #count < :limit")
-      .AddExpressionAttributeNames("#count", "count")
-      .AddExpressionAttributeValues(":one", number(1))
-      .AddExpressionAttributeValues(":limit", number(limit));
-  return applied(client_.UpdateItem(request), "UpdateItem account counter");
+  delete_item(client_, table_, key(pk, device_key(caller)));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
 auto epm::sync::DynamoStore::add_device(const DeviceRecord& device) -> bool
 {
-  model::PutItemRequest request;
-  request.WithTableName(table_).WithItem(device_item(device)).WithConditionExpression("attribute_not_exists(pk)");
-  return applied(client_.PutItem(request), "PutItem device");
+  model::ConditionCheck head;
+  head.WithTableName(table_).WithKey(key(account_key(device.account), "head"))
+      .WithConditionExpression("attribute_exists(pk)");
+  model::Put new_device;
+  new_device.WithTableName(table_).WithItem(device_item(device)).WithConditionExpression("attribute_not_exists(pk)");
+  model::TransactWriteItemsRequest request;
+  request.AddTransactItems(model::TransactWriteItem{}.WithConditionCheck(std::move(head)))
+      .AddTransactItems(model::TransactWriteItem{}.WithPut(std::move(new_device)));
+  return transact(client_, request, "TransactWriteItems add device");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -275,7 +328,20 @@ auto epm::sync::DynamoStore::list_devices(std::string_view account) -> std::vect
 
 auto epm::sync::DynamoStore::remove_device(std::string_view account, std::string_view device) -> bool
 {
-  return !delete_item(client_, table_, key(account_key(account), device_key(device))).empty();
+  return !delete_item(client_, table_, key(account_key(account), device_key(device)), model::ReturnValue::ALL_OLD)
+              .empty();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto epm::sync::DynamoStore::load_revision(std::string_view account) -> std::optional<std::uint64_t>
+{
+  const auto item = get_item(client_, table_, key(account_key(account), "head"));
+  if (item.empty())
+  {
+    return std::nullopt;
+  }
+  return read_number<std::uint64_t>(item, "revision");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -299,31 +365,24 @@ auto epm::sync::DynamoStore::store_vault(std::string_view account, std::uint64_t
   {
     return std::nullopt;
   }
-  auto keys = key(account_key(account), "vault");
-  if (base == 0)
-  {
-    keys.emplace("revision", number(1));
-    keys.emplace("blob", text(blob));
-    model::PutItemRequest request;
-    request.WithTableName(table_).WithItem(std::move(keys)).WithConditionExpression("attribute_not_exists(pk)");
-    if (!applied(client_.PutItem(request), "PutItem vault"))
-    {
-      return std::nullopt;
-    }
-    return 1;
-  }
-
-  model::UpdateItemRequest request;
-  request.WithTableName(table_)
-      .WithKey(std::move(keys))
+  const auto pk = account_key(account);
+  model::Update head;
+  head.WithTableName(table_)
+      .WithKey(key(pk, "head"))
       .WithConditionExpression("#revision = :base")
-      .WithUpdateExpression("SET #revision = :next, #blob = :blob")
+      .WithUpdateExpression("SET #revision = :next")
       .AddExpressionAttributeNames("#revision", "revision")
-      .AddExpressionAttributeNames("#blob", "blob")
       .AddExpressionAttributeValues(":base", number(base))
-      .AddExpressionAttributeValues(":next", number(base + 1))
-      .AddExpressionAttributeValues(":blob", text(blob));
-  if (!applied(client_.UpdateItem(request), "UpdateItem vault"))
+      .AddExpressionAttributeValues(":next", number(base + 1));
+  auto vault = key(pk, "vault");
+  vault.emplace("revision", number(base + 1));
+  vault.emplace("blob", text(blob));
+  model::Put new_vault;
+  new_vault.WithTableName(table_).WithItem(std::move(vault));
+  model::TransactWriteItemsRequest request;
+  request.AddTransactItems(model::TransactWriteItem{}.WithUpdate(std::move(head)))
+      .AddTransactItems(model::TransactWriteItem{}.WithPut(std::move(new_vault)));
+  if (!transact(client_, request, "TransactWriteItems store vault"))
   {
     return std::nullopt;
   }
@@ -347,7 +406,8 @@ auto epm::sync::DynamoStore::add_pairing(std::string_view code_hash, std::string
 
 auto epm::sync::DynamoStore::take_pairing(std::string_view code_hash, std::int64_t now) -> std::optional<std::string>
 {
-  const auto item = delete_item(client_, table_, key("pair#" + std::string(code_hash), "pair"));
+  const auto item =
+      delete_item(client_, table_, key("pair#" + std::string(code_hash), "pair"), model::ReturnValue::ALL_OLD);
   if (item.empty() || read_number<std::int64_t>(item, "ttl") <= now)
   {
     return std::nullopt;

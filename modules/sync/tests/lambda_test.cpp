@@ -128,7 +128,8 @@ TEST_CASE("sync Lambda handles a signed account creation event")
 {
   const auto keys = crypto::make_sign_keys();
   REQUIRE(keys.has_value());
-  const auto body = json{{"device_key", crypto::to_base64(keys->public_key)}}.dump();
+  constexpr std::string_view invite = "AAAAAAAAAAAAAAAAAAAAAAAAAA";
+  const auto body = json{{"device_key", crypto::to_base64(keys->public_key)}, {"invite", invite}}.dump();
   const auto signature =
       sync::sign_request(keys->secret.bytes(), "POST", "/v1/accounts", now, std::as_bytes(std::span(body)));
   REQUIRE(signature.has_value());
@@ -142,6 +143,7 @@ TEST_CASE("sync Lambda handles a signed account creation event")
   REQUIRE(request.has_value());
 
   sync::MemoryStore store;
+  store.add_invite(crypto::to_hex(crypto::sha256(std::as_bytes(std::span(invite)))));
   const auto response = json::parse(sync::response_to_event(sync::handle(*request, store)));
   CHECK(response.at("statusCode") == 201);
 }

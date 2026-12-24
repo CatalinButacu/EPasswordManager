@@ -1,8 +1,10 @@
 module;
 
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -12,26 +14,77 @@ module epm.sync;
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto epm::sync::MemoryStore::count_new_account(std::int64_t day, std::uint32_t limit) -> bool
+auto epm::sync::MemoryStore::add_invite(std::string_view invite_hash) -> void
 {
-  if (limit == 0)
+  invites_.emplace(invite_hash);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto epm::sync::MemoryStore::create_account(std::string_view invite_hash, const DeviceRecord& device) -> bool
+{
+  const auto invite = invites_.find(invite_hash);
+  if (invite == invites_.end())
   {
     return false;
   }
-  auto& count = new_accounts_[day];
-  if (count >= limit)
+  const auto [head, inserted] = heads_.try_emplace(device.account, 0);
+  if (!inserted)
   {
-    return false;
+    throw std::runtime_error("Account already exists");
   }
-  ++count;
+  try
+  {
+    if (!devices_.try_emplace({device.account, device.device}, device).second)
+    {
+      throw std::runtime_error("Device already exists");
+    }
+  }
+  catch (const std::exception&)
+  {
+    heads_.erase(head);
+    throw;
+  }
+  invites_.erase(invite);
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto epm::sync::MemoryStore::delete_account(std::string_view account, std::string_view caller) -> void
+{
+  const std::string id(account);
+  const auto calling_device = std::pair{id, std::string(caller)};
+  heads_.erase(id);
+  vaults_.erase(id);
+  auto it = devices_.lower_bound({id, {}});
+  while (it != devices_.end() && it->first.first == account)
+  {
+    if (it->first == calling_device)
+    {
+      ++it;
+    }
+    else
+    {
+      it = devices_.erase(it);
+    }
+  }
+  devices_.erase(calling_device);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
 auto epm::sync::MemoryStore::add_device(const DeviceRecord& device) -> bool
 {
-  return devices_.try_emplace({device.account, device.device}, device).second;
+  if (!heads_.contains(device.account))
+  {
+    return false;
+  }
+  if (!devices_.try_emplace({device.account, device.device}, device).second)
+  {
+    throw std::runtime_error("Device already exists");
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -51,7 +104,7 @@ auto epm::sync::MemoryStore::find_device(std::string_view account, std::string_v
 
 auto epm::sync::MemoryStore::save_device(const DeviceRecord& device) -> void
 {
-  devices_.insert_or_assign({device.account, device.device}, device);
+  devices_.at({device.account, device.device}) = device;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -79,6 +132,18 @@ auto epm::sync::MemoryStore::remove_device(std::string_view account, std::string
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+auto epm::sync::MemoryStore::load_revision(std::string_view account) -> std::optional<std::uint64_t>
+{
+  const auto it = heads_.find(account);
+  if (it == heads_.end())
+  {
+    return std::nullopt;
+  }
+  return it->second;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 auto epm::sync::MemoryStore::load_vault(std::string_view account) -> std::optional<VaultRecord>
 {
   const auto it = vaults_.find(account);
@@ -94,14 +159,14 @@ auto epm::sync::MemoryStore::load_vault(std::string_view account) -> std::option
 auto epm::sync::MemoryStore::store_vault(std::string_view account, std::uint64_t base, std::string blob)
     -> std::optional<std::uint64_t>
 {
-  const auto it = vaults_.find(account);
-  const auto revision = it == vaults_.end() ? 0 : it->second.revision;
-  if (base != revision || revision == std::numeric_limits<std::uint64_t>::max())
+  const auto head = heads_.find(account);
+  if (head == heads_.end() || head->second != base || base == std::numeric_limits<std::uint64_t>::max())
   {
     return std::nullopt;
   }
-  vaults_.insert_or_assign(std::string(account), VaultRecord{revision + 1, std::move(blob)});
-  return revision + 1;
+  vaults_.insert_or_assign(std::string(account), VaultRecord{base + 1, std::move(blob)});
+  head->second = base + 1;
+  return head->second;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

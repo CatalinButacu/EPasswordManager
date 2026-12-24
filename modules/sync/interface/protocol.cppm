@@ -18,7 +18,6 @@ export namespace epm::sync
     inline constexpr std::size_t max_blob_bytes = 100 * 1024;
     inline constexpr std::int64_t max_clock_skew_seconds = 300;
     inline constexpr std::uint32_t max_requests_per_minute = 30;
-    inline constexpr std::uint32_t max_new_accounts_per_day = 20;
     inline constexpr std::int64_t pairing_ttl_seconds = 600;
     inline constexpr std::string_view signing_label = "EPM-SYNC-1";
 
