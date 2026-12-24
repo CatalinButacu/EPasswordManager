@@ -8,11 +8,13 @@ Page {
 
   required property var session
   required property var updates
+  required property bool syncAvailable
   property bool wide: false
   property string selectedId: ""
   property bool editing: false
   signal edit(string entryId)
   signal report()
+  signal openSync()
 
   function open(entryId) {
     if (page.wide) {
@@ -147,6 +149,31 @@ Page {
           onClicked: page.report()
         }
 
+        AppButton {
+          id: syncButton
+
+          kind: "ghost"
+          implicitHeight: 40
+          visualRadius: 10
+          text: "Sync"
+          icon.source: "icons/refresh.svg"
+          visible: page.syncAvailable
+          Layout.fillWidth: true
+
+          contentItem: IconLabel {
+            alignment: Qt.AlignLeft | Qt.AlignVCenter
+            spacing: syncButton.spacing
+            mirrored: syncButton.mirrored
+            display: syncButton.display
+            icon: syncButton.icon
+            text: syncButton.text
+            font: syncButton.font
+            color: syncButton.ink
+          }
+
+          onClicked: page.openSync()
+        }
+
         Item { Layout.fillHeight: true }
 
         AppButton {
@@ -185,6 +212,13 @@ Page {
           kind: "ghost"
           text: "Health"
           onClicked: page.report()
+        }
+
+        AppButton {
+          kind: "ghost"
+          text: "Sync"
+          visible: page.syncAvailable
+          onClicked: page.openSync()
         }
 
         AppButton {

@@ -726,6 +726,8 @@ TEST_CASE("sync view exposes setup, upload and device state and clears it on loc
   view.beginMfa();
   f.drain();
 
+  CHECK(view.mfaPending());
+  CHECK_FALSE(view.mfaReplacing());
   const auto text = view.mfaSecret();
   const auto secret = decodeSecret(QJsonValue{text});
   const auto uri =
@@ -753,6 +755,7 @@ TEST_CASE("sync view exposes setup, upload and device state and clears it on loc
   view.confirmMfa(f.totp(secret));
   f.drain();
   CHECK_FALSE(view.mfaRequired());
+  CHECK_FALSE(view.mfaPending());
   CHECK(view.synced());
 
   const auto recovery = view.recoveryCode();
@@ -788,9 +791,12 @@ TEST_CASE("sync view exposes setup, upload and device state and clears it on loc
 
   checkSecretsCleared(view);
   CHECK(view.synced());
+  CHECK(view.mfaPending());
+  CHECK(view.mfaReplacing());
   f.now += 60;
   view.confirmMfa(f.totp(rotated));
   f.drain();
+
   const auto newRecovery = view.recoveryCode();
   CHECK_FALSE(newRecovery.isEmpty());
 }
@@ -817,7 +823,7 @@ TEST_CASE("sync view distinguishes pairing, recovery and network failures and re
   f.drain();
   CHECK(target.error() == QStringLiteral("The recovery code was rejected."));
 
-  target.join(pairing, f.totp(secret), false);
+  target.join(pairing, recovery, true);
   REQUIRE(f.respond(f.next()) == 201);
   auto download = f.next();
   CHECK(download.request.method == "GET");
@@ -837,6 +843,15 @@ TEST_CASE("sync view distinguishes pairing, recovery and network failures and re
   CHECK_FALSE(target.unlockJoined(wrong));
   REQUIRE(target.unlockJoined(password));
   CHECK(target.synced());
+  CHECK(target.mfaRequired());
+
+  target.beginMfa();
+  f.drain();
+  const auto newSecret = decodeSecret(QJsonValue{target.mfaSecret()});
+  f.now += 60;
+  target.confirmMfa(f.totp(newSecret));
+  f.drain();
+  CHECK_FALSE(target.mfaRequired());
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -859,7 +874,9 @@ TEST_CASE("sync view clears in-flight secrets and tolerates destruction before c
   view->clearSecrets();
   REQUIRE(f.respond(std::move(setup)) == 201);
   f.drain();
+
   checkSecretsCleared(*view);
+  CHECK(view->mfaPending());
 
   view->beginMfa();
   setup = f.next();

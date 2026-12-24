@@ -61,7 +61,7 @@ namespace
 
 SyncView::SyncView(SyncClient& client, Session& session) : client_{client}, session_{session}
 {
-  connect(&client_, &SyncClient::changed, this, &SyncView::changed);
+  connect(&client_, &SyncClient::changed, this, &SyncView::onClientChanged);
   connect(&session_, &Session::unlockedChanged, this, &SyncView::onSessionChanged);
 }
 
@@ -90,7 +90,21 @@ auto SyncView::busy() const -> bool
 
 auto SyncView::mfaRequired() const -> bool
 {
-  return client_.mfaRequired();
+  return recoveryJoin_ || client_.mfaRequired();
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncView::mfaPending() const -> bool
+{
+  return pendingSetup_ != Action::Other;
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncView::mfaReplacing() const -> bool
+{
+  return pendingSetup_ == Action::ReplaceTotp || pendingSetup_ == Action::ReplaceRecovery;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -310,11 +324,39 @@ auto SyncView::completion(Action action) -> SyncClient::Done
   return [self = QPointer<SyncView>{this}, generation = generation_, action](
              const SyncClient::Result& result) -> void
   {
-    if (self && self->generation_ == generation)
+    if (self)
     {
-      self->finish(action, result);
+      self->complete(action, generation, result);
     }
   };
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncView::complete(Action action, quint64 generation, const SyncClient::Result& result) -> void
+{
+  trackSetup(action, result);
+  if (generation_ == generation)
+  {
+    finish(action, result);
+  }
+  else
+  {
+    emit changed();
+  }
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncView::onClientChanged() -> void
+{
+  const bool configured = client_.configured();
+  if (!configured && !client_.pendingJoin())
+  {
+    pendingSetup_ = Action::Other;
+    recoveryJoin_ = false;
+  }
+  emit changed();
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -324,6 +366,36 @@ auto SyncView::onSessionChanged() -> void
   if (!session_.unlocked())
   {
     clearSecrets();
+  }
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncView::trackSetup(Action action, const SyncClient::Result& result) -> void
+{
+  if (action == Action::JoinRecovery && client_.pendingJoin())
+  {
+    recoveryJoin_ = true;
+  }
+  if (!result.error.isEmpty())
+  {
+    return;
+  }
+
+  switch (action)
+  {
+    case Action::Begin:
+    case Action::ReplaceTotp:
+    case Action::ReplaceRecovery:
+      pendingSetup_ = action;
+      break;
+
+    case Action::Confirm:
+      pendingSetup_ = Action::Other;
+      recoveryJoin_ = false;
+      break;
+    default:
+      break;
   }
 }
 

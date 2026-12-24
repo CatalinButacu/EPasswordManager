@@ -6,9 +6,11 @@ Page {
   id: page
 
   required property var session
+  required property bool syncAvailable
   property bool suggested: false
   property var backup: null
   signal unlocked()
+  signal joinRequested()
 
   function clearFields() {
     password.clear()
@@ -55,6 +57,9 @@ Page {
 
         anchors.fill: parent
         anchors.margins: 40
+        anchors.leftMargin: unlockCard.width < 360 && page.syncAvailable
+                            && !page.session.vaultExists ? Theme.space24 : 40
+        anchors.rightMargin: anchors.leftMargin
         spacing: 20
 
         Rectangle {
@@ -235,6 +240,17 @@ Page {
             kind: "secondary"
             Layout.fillWidth: true
             onClicked: page.backup = null
+          }
+        }
+
+        AppButton {
+          text: "Add this device to my account"
+          visible: page.syncAvailable && !page.session.vaultExists
+          kind: "secondary"
+          Layout.fillWidth: true
+          onClicked: {
+            page.clearFields()
+            page.joinRequested()
           }
         }
 

@@ -19,6 +19,8 @@ namespace epm::app
     Q_PROPERTY(bool configured READ configured NOTIFY changed);
     Q_PROPERTY(bool busy READ busy NOTIFY changed);
     Q_PROPERTY(bool mfaRequired READ mfaRequired NOTIFY changed);
+    Q_PROPERTY(bool mfaPending READ mfaPending NOTIFY changed);
+    Q_PROPERTY(bool mfaReplacing READ mfaReplacing NOTIFY changed);
     Q_PROPERTY(bool synced READ synced NOTIFY changed);
     Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY changed);
     Q_PROPERTY(bool joinReady READ joinReady NOTIFY changed);
@@ -38,6 +40,8 @@ namespace epm::app
     [[nodiscard]] auto configured() const -> bool;
     [[nodiscard]] auto busy() const -> bool;
     [[nodiscard]] auto mfaRequired() const -> bool;
+    [[nodiscard]] auto mfaPending() const -> bool;
+    [[nodiscard]] auto mfaReplacing() const -> bool;
     [[nodiscard]] auto synced() const -> bool;
     [[nodiscard]] auto pendingJoin() const -> bool;
     [[nodiscard]] auto joinReady() const -> bool;
@@ -88,8 +92,11 @@ namespace epm::app
     };
 
     auto completion(Action action) -> SyncClient::Done;
+    auto complete(Action action, quint64 generation, const SyncClient::Result& result) -> void;
     auto clearSetup() -> void;
+    auto onClientChanged() -> void;
     auto onSessionChanged() -> void;
+    auto trackSetup(Action action, const SyncClient::Result& result) -> void;
     auto finish(Action action, const SyncClient::Result& result) -> void;
     auto showResult(Action action, const QJsonValue& data) -> void;
     [[nodiscard]] static auto actionError(Action action, const SyncClient::Result& result)
@@ -101,6 +108,8 @@ namespace epm::app
     SyncClient& client_;
     Session& session_;
     quint64 generation_ = 0;
+    Action pendingSetup_ = Action::Other;
+    bool recoveryJoin_ = false;
     QString error_;
     QString mfaSecret_;
     QString otpauthUri_;

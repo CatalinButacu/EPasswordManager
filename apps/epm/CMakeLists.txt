@@ -68,6 +68,16 @@ qt_add_qml_module(epm_app
     qml/EntriesPage.qml
     qml/ReportPage.qml
     qml/UnlockPage.qml
+    qml/AuthenticatorField.qml
+    qml/SyncAuthenticator.qml
+    qml/SyncCard.qml
+    qml/SyncCode.qml
+    qml/SyncConfirm.qml
+    qml/SyncDevices.qml
+    qml/SyncFactorFields.qml
+    qml/SyncFormPage.qml
+    qml/SyncJoinPage.qml
+    qml/SyncPage.qml
   RESOURCES
     qml/icons/lock.svg
     qml/icons/search.svg
@@ -102,4 +112,16 @@ if(BUILD_TESTING)
     $<$<PLATFORM_ID:Windows>:tests/auto_type_test.cpp>)
   target_link_libraries(epm_app_tests PRIVATE epm_app_core epm::crypto epm::sync epm::update Catch2::Catch2WithMain)
   catch_discover_tests(epm_app_tests TEST_PREFIX "app.")
+
+  if(WIN32 AND TARGET Qt6::qmltestrunner)
+    file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/build/renders")
+    add_test(NAME app.sync_screens
+      COMMAND "${CMAKE_COMMAND}"
+        "-Dqmltestrunner=$<TARGET_FILE:Qt6::qmltestrunner>"
+        "-Dapp_build=${CMAKE_CURRENT_BINARY_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/render-sync-screens.cmake")
+    set_tests_properties(app.sync_screens PROPERTIES
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/build/renders"
+      ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic;QT_SCALE_FACTOR=1")
+  endif()
 endif()

@@ -17,6 +17,14 @@ ApplicationWindow {
     autoTypeDialog.openFor()
   }
 
+  function showVault() {
+    stack.replace(null, entriesPage)
+    if (window.syncView.available && window.syncView.configured
+        && (window.syncView.mfaPending || window.syncView.mfaRequired)) {
+      stack.push(syncPage)
+    }
+  }
+
   width: 960
   height: 680
   minimumWidth: 360
@@ -114,7 +122,7 @@ ApplicationWindow {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom
-    initialItem: unlockPage
+    initialItem: window.session.unlocked ? entriesPage : unlockPage
   }
 
   Rectangle {
@@ -137,7 +145,9 @@ ApplicationWindow {
     id: unlockPage
     UnlockPage {
       session: window.session
-      onUnlocked: stack.replace(null, entriesPage)
+      syncAvailable: window.syncView.available
+      onUnlocked: window.showVault()
+      onJoinRequested: stack.push(joinPage)
     }
   }
 
@@ -146,9 +156,28 @@ ApplicationWindow {
     EntriesPage {
       session: window.session
       updates: window.updates
+      syncAvailable: window.syncView.available
       wide: window.wide
       onEdit: entryId => stack.push(editPage, {entryId: entryId})
       onReport: stack.push(reportPage)
+      onOpenSync: stack.push(syncPage)
+    }
+  }
+
+  Component {
+    id: syncPage
+    SyncPage {
+      syncView: window.syncView
+      onDone: stack.pop()
+    }
+  }
+
+  Component {
+    id: joinPage
+    SyncJoinPage {
+      syncView: window.syncView
+      onDone: stack.pop()
+      onJoined: window.showVault()
     }
   }
 
