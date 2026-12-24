@@ -152,9 +152,15 @@ TEST_CASE("DynamoDB persists sync state", "[dynamo_store]")
   device.last_time = 125;
   device.minute = 2;
   device.count = 1;
-  store.save_device(device);
+  REQUIRE(store.save_device(device, 11));
+  CHECK_FALSE(store.save_device(device, 11));
 
   CHECK_FALSE(store.load_vault(device.account).has_value());
+  CHECK_FALSE(store.store_vault(device.account, 0, "needs MFA").has_value());
+  CHECK_FALSE(store.add_pairing("needs-mfa", device.account, 20));
+  const sync::TotpSecret secret{};
+  const sync::MfaRecord mfa{.version = "active", .active = secret, .recovery_hash = "hash", .last_step = 1};
+  REQUIRE(store.save_mfa(device.account, std::nullopt, mfa));
   REQUIRE(store.store_vault(device.account, 0, "first") == 1);
   CHECK(store.load_revision(device.account) == 1);
   CHECK_FALSE(store.store_vault(device.account, 0, "duplicate").has_value());
@@ -187,14 +193,10 @@ TEST_CASE("DynamoDB persists sync state", "[dynamo_store]")
   CHECK_FALSE(store.remove_device(device.account, paired.device));
   REQUIRE(store.add_device(paired));
 
-  store.add_pairing("valid", device.account, 20);
-  CHECK(store.take_pairing("valid", 19) == device.account);
-  CHECK_FALSE(store.take_pairing("valid", 19).has_value());
-  store.add_pairing("expired", device.account, 20);
-  CHECK_FALSE(store.take_pairing("expired", 20).has_value());
-  CHECK_FALSE(store.take_pairing("expired", 19).has_value());
+  REQUIRE(store.add_pairing("expired", device.account, 20));
+  CHECK_FALSE(store.load_pairing("expired", 20).has_value());
 
-  store.add_pairing("open", device.account, 20);
+  REQUIRE(store.add_pairing("open", device.account, 20));
   table.remove_head(device.account);
   auto newcomer = paired;
   newcomer.device = "new-device";
@@ -207,8 +209,89 @@ TEST_CASE("DynamoDB persists sync state", "[dynamo_store]")
   CHECK(sync::handle(deletion, store).status == 204);
   CHECK_FALSE(store.load_revision(device.account).has_value());
   CHECK_FALSE(store.load_vault(device.account).has_value());
+  CHECK_FALSE(store.load_mfa(device.account).has_value());
   CHECK(store.list_devices(device.account).empty());
   CHECK(sync::handle(deletion, store).status == 401);
-  REQUIRE(store.take_pairing("open", 19) == newcomer.account);
+  const auto open = store.load_pairing("open", 19);
+  REQUIRE(open.has_value());
+  CHECK_FALSE(store.finish_pairing("open", *open, mfa, {.step = 2}, newcomer, 19));
   CHECK_FALSE(store.add_device(newcomer));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("DynamoDB atomically changes MFA, counts pairing failures and consumes second factors", "[dynamo_store]")
+{
+  const auto* endpoint = std::getenv("EPM_DYNAMODB_ENDPOINT");
+  if (endpoint == nullptr || *endpoint == '\0')
+  {
+    SUCCEED("DynamoDB integration test not run: EPM_DYNAMODB_ENDPOINT is not set");
+    return;
+  }
+
+  const AwsSession aws;
+  const TestTable table;
+  epm::sync::DynamoStore store(table.name);
+  const sync::DeviceRecord owner{.account = "account", .device = "owner"};
+  auto newcomer = owner;
+  newcomer.device = "newcomer";
+  table.add_invite("invite");
+  REQUIRE(store.create_account("invite", owner));
+
+  const sync::TotpSecret secret{};
+  const sync::MfaRecord pending{.version = "pending", .pending = secret};
+  REQUIRE(store.save_mfa(owner.account, std::nullopt, pending));
+  const auto enrollment = store.load_mfa(owner.account);
+  REQUIRE(enrollment.has_value());
+  CHECK(enrollment->pending == secret);
+  CHECK_FALSE(enrollment->active.has_value());
+  CHECK_FALSE(store.add_pairing("unconfirmed", owner.account, 200));
+  const sync::MfaRecord active{.version = "active", .active = secret, .recovery_hash = "hash", .last_step = 1};
+  REQUIRE(store.save_mfa(owner.account, pending, active));
+  CHECK_FALSE(store.save_mfa(owner.account, pending, active));
+  const auto confirmed = store.load_mfa(owner.account);
+  REQUIRE(confirmed.has_value());
+  CHECK(confirmed->active == secret);
+  CHECK_FALSE(confirmed->pending.has_value());
+  CHECK(confirmed->recovery_hash == "hash");
+
+  REQUIRE(store.add_pairing("attempts", owner.account, 200));
+  REQUIRE(store.add_pairing("first", owner.account, 200));
+  REQUIRE(store.add_pairing("second", owner.account, 200));
+  for (std::uint32_t i = 0; i < sync::max_pairing_failures; ++i)
+  {
+    const auto pairing = store.load_pairing("attempts", 100);
+    REQUIRE(pairing.has_value());
+    CHECK(pairing->failures == i);
+    REQUIRE(store.finish_pairing("attempts", *pairing, active, {}, newcomer, 100));
+    CHECK_FALSE(store.finish_pairing("attempts", *pairing, active, {}, newcomer, 100));
+  }
+  CHECK_FALSE(store.load_pairing("attempts", 100).has_value());
+  CHECK_FALSE(store.find_device(owner.account, newcomer.device).has_value());
+
+  const auto first = store.load_pairing("first", 100);
+  const auto second = store.load_pairing("second", 100);
+  REQUIRE(first.has_value());
+  REQUIRE(second.has_value());
+  REQUIRE(store.finish_pairing("first", *first, active, {.step = 2}, newcomer, 100));
+  CHECK_FALSE(store.load_pairing("first", 100).has_value());
+  auto other = newcomer;
+  other.device = "other";
+  CHECK_FALSE(store.finish_pairing("second", *second, active, {.step = 2}, other, 100));
+  const auto used = store.load_mfa(owner.account);
+  REQUIRE(used.has_value());
+  CHECK(used->last_step == 2);
+  CHECK_FALSE(store.finish_pairing("second", *second, used, {.step = 2}, other, 100));
+  CHECK_FALSE(store.find_device(owner.account, other.device).has_value());
+
+  REQUIRE(store.add_pairing("spare", owner.account, 200));
+  const auto spare = store.load_pairing("spare", 100);
+  REQUIRE(spare.has_value());
+  REQUIRE(store.finish_pairing("second", *second, used, {.recovery = true}, other, 100));
+  CHECK(store.find_device(owner.account, other.device).has_value());
+  CHECK_FALSE(store.load_mfa(owner.account).has_value());
+  other.device = "another";
+  CHECK_FALSE(store.finish_pairing("spare", *spare, used, {.recovery = true}, other, 100));
+  CHECK_FALSE(store.add_pairing("after-recovery", owner.account, 200));
+  CHECK_FALSE(store.store_vault(owner.account, 0, "after recovery").has_value());
 }

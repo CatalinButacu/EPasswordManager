@@ -25,16 +25,23 @@ namespace epm::sync
     [[nodiscard]] auto add_device(const DeviceRecord& device) -> bool override;
     [[nodiscard]] auto find_device(std::string_view account, std::string_view device)
         -> std::optional<DeviceRecord> override;
-    auto save_device(const DeviceRecord& device) -> void override;
+    [[nodiscard]] auto save_device(const DeviceRecord& device, std::int64_t previous_time) -> bool override;
     [[nodiscard]] auto list_devices(std::string_view account) -> std::vector<DeviceRecord> override;
     [[nodiscard]] auto remove_device(std::string_view account, std::string_view device) -> bool override;
     [[nodiscard]] auto load_revision(std::string_view account) -> std::optional<std::uint64_t> override;
     [[nodiscard]] auto load_vault(std::string_view account) -> std::optional<VaultRecord> override;
     [[nodiscard]] auto store_vault(std::string_view account, std::uint64_t base, std::string blob)
         -> std::optional<std::uint64_t> override;
-    auto add_pairing(std::string_view code_hash, std::string_view account, std::int64_t expires) -> void override;
-    [[nodiscard]] auto take_pairing(std::string_view code_hash, std::int64_t now)
-        -> std::optional<std::string> override;
+    [[nodiscard]] auto load_mfa(std::string_view account) -> std::optional<MfaRecord> override;
+    [[nodiscard]] auto save_mfa(std::string_view account, const std::optional<MfaRecord>& expected,
+                                const MfaRecord& next) -> bool override;
+    [[nodiscard]] auto add_pairing(std::string_view code_hash, std::string_view account, std::int64_t expires)
+        -> bool override;
+    [[nodiscard]] auto load_pairing(std::string_view code_hash, std::int64_t now)
+        -> std::optional<PairingRecord> override;
+    [[nodiscard]] auto finish_pairing(std::string_view code_hash, const PairingRecord& pairing,
+                                      const std::optional<MfaRecord>& mfa, const PairingUse& use,
+                                      const DeviceRecord& device, std::int64_t now) -> bool override;
 
   private:
     Aws::String table_;

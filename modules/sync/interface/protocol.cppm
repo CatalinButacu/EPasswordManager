@@ -1,5 +1,6 @@
 module;
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -19,7 +20,11 @@ export namespace epm::sync
     inline constexpr std::int64_t max_clock_skew_seconds = 300;
     inline constexpr std::uint32_t max_requests_per_minute = 30;
     inline constexpr std::int64_t pairing_ttl_seconds = 600;
+    inline constexpr std::uint32_t max_pairing_failures = 5;
+    inline constexpr std::int64_t totp_step_seconds = 30;
     inline constexpr std::string_view signing_label = "EPM-SYNC-1";
+
+    using TotpSecret = std::array<std::byte, 20>;
 
     [[nodiscard]] auto signing_message(std::string_view method, std::string_view path, std::int64_t time,
                                        std::span<const std::byte> body) -> std::string;
@@ -35,5 +40,7 @@ export namespace epm::sync
     [[nodiscard]] auto make_id() -> std::expected<std::string, std::errc>;
     [[nodiscard]] auto make_pairing_code() -> std::expected<std::string, std::errc>;
     [[nodiscard]] auto normalize_pairing_code(std::string_view text) -> std::optional<std::string>;
+    [[nodiscard]] auto base32_encode(std::span<const std::byte> data) -> std::string;
+    [[nodiscard]] auto totp_code(const TotpSecret& secret, std::uint64_t step) -> std::string;
   }
 }

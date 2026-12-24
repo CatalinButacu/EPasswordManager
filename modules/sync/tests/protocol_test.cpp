@@ -1,5 +1,6 @@
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 #include <system_error>
@@ -107,4 +108,23 @@ TEST_CASE("pairing codes normalize case and separators but reject invalid input"
   CHECK(*normalized == "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
   CHECK_FALSE(normalize_pairing_code("ABCDEFGHIJKLMNOPQRSTUVWXY").has_value());
   CHECK_FALSE(normalize_pairing_code("1BCDEFGHIJKLMNOPQRSTUVWXYZ").has_value());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("TOTP matches the last six digits of the RFC 6238 SHA-1 vectors")
+{
+  constexpr std::string_view key = "12345678901234567890";
+  epm::sync::TotpSecret secret{};
+  for (std::size_t i = 0; i < secret.size(); ++i)
+  {
+    secret[i] = static_cast<std::byte>(key[i]);
+  }
+  CHECK(epm::sync::base32_encode(secret) == "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
+  CHECK(epm::sync::totp_code(secret, 59 / 30) == "287082");
+  CHECK(epm::sync::totp_code(secret, 1111111109 / 30) == "081804");
+  CHECK(epm::sync::totp_code(secret, 1111111111 / 30) == "050471");
+  CHECK(epm::sync::totp_code(secret, 1234567890 / 30) == "005924");
+  CHECK(epm::sync::totp_code(secret, 2000000000 / 30) == "279037");
+  CHECK(epm::sync::totp_code(secret, 20000000000ull / 30) == "353130");
 }

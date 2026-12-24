@@ -4,7 +4,8 @@
   "dependencies": [
     "libsodium",
     "catch2",
-    "nlohmann-json"
+    "nlohmann-json",
+    "openssl"
   ],
   "builtin-baseline": "d07e37a8b507a250a09696253b41e1a82df0240e",
   "features": {

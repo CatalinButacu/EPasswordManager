@@ -6,9 +6,12 @@ module;
 #include <expected>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
+
+#include <openssl/hmac.h>
 
 module epm.sync;
 
@@ -98,17 +101,25 @@ auto epm::sync::make_pairing_code() -> std::expected<std::string, std::errc>
     return std::unexpected(result.error());
   }
 
+  const auto encoded = base32_encode(data);
   std::string code;
   code.reserve(pairing_size + (pairing_size - 1) / 4);
-  const auto append = [&code](std::uint32_t value) -> void
+  for (const auto ch : encoded)
   {
     if (code.size() % 5 == 4)
     {
       code.push_back('-');
     }
-    code.push_back(base32[value & 31u]);
-  };
+    code.push_back(ch);
+  }
+  return code;
+}
 
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto epm::sync::base32_encode(std::span<const std::byte> data) -> std::string
+{
+  std::string code;
   std::uint32_t buffer = 0;
   int bits = 0;
   for (const auto byte : data)
@@ -118,13 +129,42 @@ auto epm::sync::make_pairing_code() -> std::expected<std::string, std::errc>
     while (bits >= 5)
     {
       bits -= 5;
-      append(buffer >> bits);
+      code.push_back(base32[(buffer >> bits) & 31u]);
     }
   }
   if (bits != 0)
   {
-    append(buffer << (5 - bits));
+    code.push_back(base32[(buffer << (5 - bits)) & 31u]);
   }
+  return code;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto epm::sync::totp_code(const TotpSecret& secret, std::uint64_t step) -> std::string
+{
+  std::array<unsigned char, 8> counter{};
+  for (auto it = counter.rbegin(); it != counter.rend(); ++it)
+  {
+    *it = static_cast<unsigned char>(step & 0xffu);
+    step >>= 8;
+  }
+  std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
+  unsigned int size = 0;
+  if (!HMAC(EVP_sha1(), secret.data(), static_cast<int>(secret.size()), counter.data(), counter.size(), digest.data(),
+            &size) || size != 20)
+  {
+    throw std::runtime_error("Could not calculate TOTP");
+  }
+
+  const auto offset = digest[size - 1] & 15u;
+  std::uint32_t value = digest[offset] & 127u;
+  for (std::size_t i = 1; i < 4; ++i)
+  {
+    value = (value << 8) | digest[offset + i];
+  }
+  auto code = std::to_string(value % 1000000u);
+  code.insert(0, 6 - code.size(), '0');
   return code;
 }
 
