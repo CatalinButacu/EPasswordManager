@@ -1,7 +1,8 @@
 # aqtinstall and its dependencies for Windows x64, Python 3.12 to 3.14, pinned by version and hash.
 # Install with: python -m pip install --only-binary=:all: --require-hashes -r scripts/ci-requirements.txt
-aqtinstall==3.3.0 \
-    --hash=sha256:e88dbd87226f276fdd5d05347a44578d390d93a7f176e9476fbda0a7c9635f69
+# Release 3.3.0 cannot read Qt 6.12. Use the commit that can, until the next release.
+aqtinstall @ https://github.com/miurahr/aqtinstall/archive/4c759852b1108cc801d8e24979136b895b5155d4.zip \
+    --hash=sha256:3465064ddd3d751975bba47490eb5dbd04ec347b13a81965facd13511bb95b78
 backports-zstd==1.9.0 ; python_version < "3.14" \
     --hash=sha256:5deb0144ceaa8f37cfbe3a41dafe421473ab2c99a48f72ffe5ec94bb7bcdfd38 \
     --hash=sha256:da8ca536da8c9e6b87d339914708fd815489aa44c6696022e5675d98dadbf65c

@@ -11,7 +11,7 @@ Import-Module (Join-Path $vsPath 'Common7\Tools\Microsoft.VisualStudio.DevShell.
 Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -Arch amd64 -HostArch amd64 | Out-Null
 
 if (-not $env:EPM_QT_DESKTOP) {
-  $env:EPM_QT_DESKTOP = 'C:\dev\qt\6.8.0\6.8.0\msvc2022_64'
+  $env:EPM_QT_DESKTOP = Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\qt\6.12.1\msvc2022_64'
 }
 if (-not (Test-Path (Join-Path $env:EPM_QT_DESKTOP 'lib\cmake\Qt6\Qt6Config.cmake'))) {
   throw "Qt kit not found at $env:EPM_QT_DESKTOP"

@@ -1,5 +1,5 @@
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2)
-qt_standard_project_setup(REQUIRES 6.8)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2)
+qt_standard_project_setup(REQUIRES 6.12)
 
 set(EPM_UPDATE_PUBLIC_KEY "" CACHE STRING "Ed25519 update public key, 64 hex chars")
 if(NOT EPM_UPDATE_PUBLIC_KEY STREQUAL "")
