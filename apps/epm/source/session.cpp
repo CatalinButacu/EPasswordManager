@@ -304,8 +304,11 @@ auto Session::backupInfo(const QString& password) -> QVariantMap
     return {};
   }
 
-  const auto time = std::chrono::clock_cast<std::chrono::system_clock>(info->saved);
-  const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(time.time_since_epoch());
+  // Not std::chrono::clock_cast: the Android standard library does not have it.
+  const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(info->saved -
+                                                                         std::filesystem::file_time_type::clock::now());
+  const auto millis =
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()) + age;
   const auto saved = QDateTime::fromMSecsSinceEpoch(millis.count());
   return {{QStringLiteral("entries"), static_cast<int>(info->entries)},
           {QStringLiteral("saved"), saved.toString(QStringLiteral("yyyy-MM-dd HH:mm"))}};

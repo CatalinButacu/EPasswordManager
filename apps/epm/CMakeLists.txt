@@ -30,6 +30,12 @@ qt_add_executable(epm_app source/main.cpp)
 set_source_files_properties(source/main.cpp PROPERTIES COMPILE_DEFINITIONS
   "EPM_UPDATE_PUBLIC_KEY=\"${EPM_UPDATE_PUBLIC_KEY}\";EPM_APP_VERSION=\"${CMAKE_PROJECT_VERSION}\"")
 set_target_properties(epm_app PROPERTIES OUTPUT_NAME EPasswordManager WIN32_EXECUTABLE ON)
+if(ANDROID)
+  set_target_properties(epm_app PROPERTIES
+    QT_ANDROID_PACKAGE_NAME org.epasswordmanager.app
+    QT_ANDROID_VERSION_NAME ${CMAKE_PROJECT_VERSION}
+    QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)
+endif()
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(epm_app
   URI Epm
@@ -67,12 +73,15 @@ qt_add_qml_module(epm_app
     qml/icons/refresh.svg)
 target_link_libraries(epm_app PRIVATE epm_app_core Qt6::Quick Qt6::QuickControls2)
 
-install(TARGETS epm_app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT app)
-qt_generate_deploy_qml_app_script(TARGET epm_app OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)
-install(SCRIPT ${deploy_script} COMPONENT app)
-set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
-set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT app)
-include(InstallRequiredSystemLibraries)
+# Phones and tablets get their package from Qt, not from install and CPack.
+if(NOT ANDROID AND NOT IOS)
+  install(TARGETS epm_app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT app)
+  qt_generate_deploy_qml_app_script(TARGET epm_app OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR)
+  install(SCRIPT ${deploy_script} COMPONENT app)
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_COMPONENT app)
+  include(InstallRequiredSystemLibraries)
+endif()
 
 if(BUILD_TESTING)
   find_package(Catch2 3 CONFIG REQUIRED)
