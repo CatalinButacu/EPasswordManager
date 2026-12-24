@@ -38,10 +38,18 @@ function Initialize-Qt {
   Write-Host '== Qt =='
   if (-not $Path) {
     $Path = 'tools\qt\6.8.0\msvc2022_64'
-    $config = Join-Path $Path 'lib\cmake\Qt6\Qt6Config.cmake'
-    if (-not (Test-Path -LiteralPath $config -PathType Leaf)) {
-      Invoke-Native 'Qt: aqt install-qt' {
-        & .\tools\ci-venv\Scripts\aqt.exe install-qt windows desktop 6.8.0 win64_msvc2022_64 --outputdir tools\qt
+    $done = 'tools\qt\installed-6.8.0.txt'
+    for ($attempt = 1; -not (Test-Path -LiteralPath $done -PathType Leaf); $attempt++) {
+      if (Test-Path -LiteralPath 'tools\qt') { Remove-Item -LiteralPath 'tools\qt' -Recurse -Force }
+      try {
+        Invoke-Native "Qt: aqt install-qt (attempt $attempt)" {
+          & .\tools\ci-venv\Scripts\aqt.exe install-qt windows desktop 6.8.0 win64_msvc2022_64 `
+            --outputdir tools\qt --base https://download.qt.io/ --timeout 60
+        }
+        Set-Content -LiteralPath $done -Value 'Qt 6.8.0 win64_msvc2022_64' -Encoding ascii
+      } catch {
+        if ($attempt -ge 3) { throw }
+        Write-Host $_.Exception.Message
       }
     }
   }
