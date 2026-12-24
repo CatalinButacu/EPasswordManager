@@ -75,6 +75,17 @@ TEST_CASE("a protected signing key round trips and still signs")
 
 // -------------------------------------------------------------------------------------------------
 
+TEST_CASE("a key file cannot be written with a lane count it cannot store")
+{
+  const auto keys = make_sign_keys();
+  REQUIRE(keys.has_value());
+  const auto secret = keys->secret.bytes();
+  const auto sealed = seal_key_file(secret, as_bytes("signing password"), {1, 32, 4});
+  CHECK(sealed == std::unexpected(std::errc::invalid_argument));
+}
+
+// -------------------------------------------------------------------------------------------------
+
 TEST_CASE("key files reject the wrong password and malformed data")
 {
   const auto keys = make_sign_keys();

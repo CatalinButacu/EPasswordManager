@@ -17,7 +17,7 @@ using epm::app::Session;
 namespace
 {
   constexpr std::uint32_t fast_passes = 1;
-  constexpr std::uint32_t fast_memory_kib = 8;
+  constexpr std::uint32_t fast_memory_kib = 32;
 
   const auto master_password = QStringLiteral("correct-horse-staple-7");
 

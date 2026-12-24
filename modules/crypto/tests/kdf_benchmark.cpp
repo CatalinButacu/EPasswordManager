@@ -38,8 +38,8 @@ namespace
       best = std::min(best, elapsed);
     }
 
-    std::println("{:12} passes={} memory={} MiB  best of {}: {} ms", name, cost.passes,
-                 cost.memory_kib / 1024, runs, best.count());
+    std::println("{:12} passes={} memory={} MiB lanes={}  best of {}: {} ms", name, cost.passes,
+                 cost.memory_kib / 1024, cost.lanes, runs, best.count());
   }
 }
 
@@ -51,6 +51,7 @@ auto main() -> int
   measure("64MiB x4", KdfCost{4, 64 * 1024});
   measure("64MiB x6", KdfCost{6, 64 * 1024});
   measure("64MiB x8", KdfCost{8, 64 * 1024});
+  measure("new default", epm::crypto::kdf_default);
   measure("moderate", epm::crypto::kdf_moderate);
 }
 

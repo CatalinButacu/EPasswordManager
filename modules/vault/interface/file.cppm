@@ -22,9 +22,11 @@ export namespace epm::vault
   {
     inline constexpr std::array<std::byte, 4> file_magic{
       std::byte{'E'}, std::byte{'P'}, std::byte{'M'}, std::byte{'V'}};
-    inline constexpr std::uint16_t file_format = 1;
-    inline constexpr std::size_t header_size =
+    inline constexpr std::uint16_t legacy_file_format = 1;
+    inline constexpr std::uint16_t file_format = 2;
+    inline constexpr std::size_t legacy_header_size =
         file_magic.size() + 2 + 4 + 4 + epm::crypto::salt_size;
+    inline constexpr std::size_t header_size = legacy_header_size + 4;
     inline constexpr std::uint32_t max_kdf_passes = 32;
     inline constexpr std::uint32_t max_kdf_memory_kib = 1024 * 1024;
 
@@ -56,6 +58,7 @@ export namespace epm::vault
       VaultFile() = default;
 
       std::filesystem::path path_;
+      std::uint16_t format_ = file_format;
       epm::crypto::KdfCost cost_{};
       std::array<std::byte, epm::crypto::salt_size> salt_{};
       epm::crypto::SecretBuffer key_;

@@ -3,12 +3,16 @@ module;
 
 #include <epm/contracts.hpp>
 
+#include "argon2.hpp"
+
 #include <sodium.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <expected>
 #include <span>
 #include <system_error>
+#include <thread>
 
 module epm.crypto;
 
@@ -28,13 +32,51 @@ static_assert(crypto_kdf_CONTEXTBYTES == 8);
 
 // -------------------------------------------------------------------------------------------------
 
+namespace
+{
+  auto sodium_argon2id(std::span<std::byte> key, std::span<const std::byte> password,
+                       std::span<const std::byte> salt, KdfCost cost) noexcept
+      -> epm::crypto::detail::Argon2Result
+  {
+    const std::size_t memory_bytes = std::size_t{cost.memory_kib} * 1024;
+
+    const int result = crypto_pwhash(reinterpret_cast<unsigned char*>(key.data()), key.size(),
+                                     reinterpret_cast<const char*>(password.data()),
+                                     password.size(),
+                                     reinterpret_cast<const unsigned char*>(salt.data()),
+                                     cost.passes, memory_bytes, crypto_pwhash_ALG_ARGON2ID13);
+    if (result != 0)
+    {
+      return std::unexpected(std::errc::not_enough_memory);
+    }
+    return {};
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto derive_argon2id(std::span<std::byte> key, std::span<const std::byte> password,
+                       std::span<const std::byte> salt, KdfCost cost) noexcept
+      -> epm::crypto::detail::Argon2Result
+  {
+    if (cost.lanes == 1)
+    {
+      return sodium_argon2id(key, password, salt, cost);
+    }
+
+    const auto hardware_threads = std::thread::hardware_concurrency();
+    const auto threads = std::min<std::uint32_t>(cost.lanes, hardware_threads);
+    return epm::crypto::detail::argon2id(key, password, salt,
+                                        {cost.passes, cost.memory_kib, cost.lanes, threads});
+  }
+}
+
+// -------------------------------------------------------------------------------------------------
+
 auto epm::crypto::derive_key(std::span<const std::byte> password,
                              std::span<const std::byte, salt_size> salt, KdfCost cost) noexcept
     -> std::expected<SecretBuffer, std::errc>
 {
   EPM_ASSERT(is_valid(cost));
-
-  const std::size_t memory_bytes = std::size_t{cost.memory_kib} * 1024;
 
   auto key = SecretBuffer::allocate(key_size);
   if (!key)
@@ -42,16 +84,11 @@ auto epm::crypto::derive_key(std::span<const std::byte> password,
     return std::unexpected(key.error());
   }
 
-  const auto key_bytes = key->bytes();
-  const int result = crypto_pwhash(reinterpret_cast<unsigned char*>(key_bytes.data()), key->size(),
-                                   reinterpret_cast<const char*>(password.data()), password.size(),
-                                   reinterpret_cast<const unsigned char*>(salt.data()), cost.passes,
-                                   memory_bytes, crypto_pwhash_ALG_ARGON2ID13);
-  if (result != 0)
+  const auto derived = derive_argon2id(key->bytes(), password, salt, cost);
+  if (!derived)
   {
-    return std::unexpected(std::errc::not_enough_memory);
+    return std::unexpected(derived.error());
   }
-
   return key;
 }
 

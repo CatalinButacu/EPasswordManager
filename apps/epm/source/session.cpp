@@ -268,6 +268,14 @@ namespace
 
 // -------------------------------------------------------------------------------------------------
 
+Session::Session(QString vaultPath)
+    : Session{std::move(vaultPath), epm::crypto::kdf_default.passes,
+              epm::crypto::kdf_default.memory_kib}
+{
+}
+
+// -------------------------------------------------------------------------------------------------
+
 Session::Session(QString vaultPath, std::uint32_t kdfPasses, std::uint32_t kdfMemoryKib,
                  int autoLockMs, QObject* parent)
     : QObject{parent}, vaultPath_{std::move(vaultPath)}, kdfPasses_{kdfPasses},
@@ -341,7 +349,7 @@ auto Session::create(const QString& password, const QString& confirm) -> bool
   QDir{}.mkpath(folder);
 
   const std::filesystem::path path = vaultPath_.toStdWString();
-  const epm::crypto::KdfCost cost{kdfPasses_, kdfMemoryKib_};
+  const epm::crypto::KdfCost cost{kdfPasses_, kdfMemoryKib_, epm::crypto::kdf_default.lanes};
   auto file = epm::vault::VaultFile::create(path, bytes_of(secret), cost);
   if (!file)
   {

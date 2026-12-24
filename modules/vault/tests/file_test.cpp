@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <expected>
@@ -24,6 +25,14 @@ using epm::vault::VaultFile;
 namespace
 {
   constexpr epm::crypto::KdfCost fast_cost = epm::crypto::make_kdf_cost(1, 8);
+  constexpr auto fast_parallel_cost = epm::crypto::make_kdf_cost(1, 32, 4);
+  constexpr std::string_view format1_fixture{
+    "\x45\x50\x4d\x56\x01\x00\x01\x00\x00\x00\x08\x00\x00\x00\x4a\x1b"
+    "\x43\x15\x45\x6f\xa0\xe9\xea\x2b\x7b\x4b\x71\xd6\x37\x33\xff\x21"
+    "\x8a\x0f\xb1\xa5\x09\x13\x2c\x9a\xff\x4a\x43\xeb\x3f\xed\xaf\x64"
+    "\xa3\x89\xf3\x8e\x74\x54\xa2\x0a\x13\xa2\x25\xc1\x43\xdb\x5e\xcf"
+    "\xf2\x82\x15\x9b\x03\x43\x86\x35\xe6\x08",
+    74};
 
   auto as_bytes(std::string_view text) -> std::span<const std::byte>
   {
@@ -78,7 +87,7 @@ namespace
 
   auto saved_vault(const std::filesystem::path& path) -> void
   {
-    auto file = VaultFile::create(path, as_bytes("master"), fast_cost);
+    auto file = VaultFile::create(path, as_bytes("master"), fast_parallel_cost);
     REQUIRE(file.has_value());
     Vault vault;
     const auto bank = vault.add(Entry{.title = "Bank", .password = secret("pw")});
@@ -92,11 +101,13 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
-  auto zero_cost_field(const std::filesystem::path& path, std::streamoff offset) -> void
+  auto write_cost_field(const std::filesystem::path& path, std::streamoff offset, char value = 0)
+      -> void
   {
     std::fstream file{path, std::ios::binary | std::ios::in | std::ios::out};
     file.seekp(offset);
-    file.write("\0\0\0\0", 4);
+    const std::array bytes{value, '\0', '\0', '\0'};
+    file.write(bytes.data(), bytes.size());
     file.close();
     REQUIRE(file.good());
   }
@@ -104,7 +115,7 @@ namespace
 
 // -------------------------------------------------------------------------------------------------
 
-TEST_CASE("save then open with the same password restores all entries")
+TEST_CASE("format 2 saves four lanes and restores all entries")
 {
   const auto path = fresh_path();
   saved_vault(path);
@@ -114,6 +125,12 @@ TEST_CASE("save then open with the same password restores all entries")
   const auto& vault = opened->vault();
   const auto entries = vault.entries();
   REQUIRE(entries.size() == 2);
+
+  const auto blob = opened->encrypted_blob(vault);
+  REQUIRE(blob.has_value());
+  const auto header = std::span{*blob}.first(epm::vault::header_size);
+  CHECK(header[4] == std::byte{2});
+  CHECK(header[14] == std::byte{4});
 
   CHECK(entries[0].title == "Bank");
   CHECK(entries[0].password == secret("pw"));
@@ -236,13 +253,13 @@ TEST_CASE("too low cost in the header is rejected")
   const auto bad_message = std::unexpected(std::errc::bad_message);
 
   saved_vault(path);
-  zero_cost_field(path, 6);
+  write_cost_field(path, 6);
   const auto invalid_passes = VaultFile::open(path, password);
   CHECK(invalid_passes == bad_message);
 
   std::filesystem::remove(path);
   saved_vault(path);
-  zero_cost_field(path, 10);
+  write_cost_field(path, 10);
   const auto invalid_memory = VaultFile::open(path, password);
   CHECK(invalid_memory == bad_message);
 
@@ -263,6 +280,71 @@ TEST_CASE("create refuses an existing file and open needs a file")
   CHECK(VaultFile::create(path, as_bytes("master"), fast_cost) == file_exists);
   std::filesystem::remove(path);
   CHECK(VaultFile::open(path, as_bytes("master")) == missing);
+  const auto backup = backup_path(path);
+  std::filesystem::remove(backup);
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("a pre-change format 1 vault saves and syncs without upgrading")
+{
+  const auto path = fresh_path();
+  const auto password = as_bytes("fixture-password");
+  const auto fixture = as_bytes(format1_fixture);
+  auto opened = VaultFile::open_blob(path, password, fixture);
+  REQUIRE(opened.has_value());
+  const auto& original = opened->vault();
+  const auto original_entries = original.entries();
+  CHECK(original_entries.empty());
+
+  Vault next;
+  const auto added = next.add(Entry{.title = "Legacy"});
+  REQUIRE(added.has_value());
+  const auto saved = opened->save(std::move(next));
+  REQUIRE(saved.has_value());
+
+  const auto blob = opened->encrypted_blob(opened->vault());
+  REQUIRE(blob.has_value());
+  const auto legacy_header = fixture.first(epm::vault::legacy_header_size);
+  CHECK(std::ranges::equal(std::span{*blob}.first(legacy_header.size()), legacy_header));
+
+  const auto synced = opened->decrypt_blob(*blob);
+  REQUIRE(synced.has_value());
+  const auto synced_entries = synced->entries();
+  REQUIRE(synced_entries.size() == 1);
+  CHECK(synced_entries[0].title == "Legacy");
+
+  const auto reopened = VaultFile::open(path, password);
+  REQUIRE(reopened.has_value());
+  const auto& current = reopened->vault();
+  const auto entries = current.entries();
+  REQUIRE(entries.size() == 1);
+  CHECK(entries[0].title == "Legacy");
+
+  std::ifstream disk{path, std::ios::binary};
+  std::array<char, epm::vault::legacy_header_size> disk_header{};
+  disk.read(disk_header.data(), disk_header.size());
+  REQUIRE(disk.good());
+  CHECK(std::ranges::equal(std::as_bytes(std::span{disk_header}), legacy_header));
+  disk.close();
+  std::filesystem::remove(path);
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("format 2 rejects invalid lane counts")
+{
+  const auto path = fresh_path();
+  saved_vault(path);
+  const auto password = as_bytes("master");
+  const auto bad_message = std::unexpected(std::errc::bad_message);
+
+  write_cost_field(path, 14, 0);
+  CHECK(VaultFile::open(path, password) == bad_message);
+  write_cost_field(path, 14, 17);
+  CHECK(VaultFile::open(path, password) == bad_message);
+
+  std::filesystem::remove(path);
   const auto backup = backup_path(path);
   std::filesystem::remove(backup);
 }

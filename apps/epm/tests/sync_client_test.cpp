@@ -128,7 +128,7 @@ namespace
       SyncClient client;
 
       Device(Fixture& fixture, const QString& name)
-          : path{fixture.folder.filePath(name)}, vault{path, 1, 8},
+          : path{fixture.folder.filePath(name)}, vault{path, 1, 32},
             client{vault, fixture.transport(), origin, [&fixture]() -> qint64
                    {
                      return fixture.now;

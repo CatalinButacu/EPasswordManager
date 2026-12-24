@@ -7,6 +7,7 @@ if(NOT TARGET epm::contracts)
   find_package(epm_contracts 0.1 CONFIG REQUIRED)
 endif()
 find_package(unofficial-sodium CONFIG REQUIRED)
+find_package(OpenSSL 3.2 REQUIRED COMPONENTS Crypto)
 
 epm_module(crypto
   MODULES
@@ -41,9 +42,11 @@ epm_module(crypto
     tests/secret_buffer_test.cpp
     tests/secret_text_test.cpp
     tests/sign_test.cpp)
-target_link_libraries(epm_crypto PUBLIC epm::contracts PRIVATE unofficial-sodium::sodium)
+target_link_libraries(epm_crypto PUBLIC epm::contracts PRIVATE unofficial-sodium::sodium OpenSSL::Crypto)
 
 if(BUILD_TESTING)
+  target_link_libraries(epm_crypto_tests PRIVATE OpenSSL::Crypto)
+
   add_executable(epm_crypto_kdf_benchmark tests/kdf_benchmark.cpp)
   target_link_libraries(epm_crypto_kdf_benchmark PRIVATE epm::crypto)
 

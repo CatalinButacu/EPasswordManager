@@ -80,7 +80,7 @@ TEST_CASE("the Ctrl+Alt+A message reaches AutoType and records the window")
   QTemporaryDir folder;
   REQUIRE(folder.isValid());
 
-  epm::app::Session session{folder.filePath(QStringLiteral("vault.epmv")), 1, 8};
+  epm::app::Session session{folder.filePath(QStringLiteral("vault.epmv")), 1, 32};
   epm::app::AutoType autoType{session};
   REQUIRE(autoType.available());
 

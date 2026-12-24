@@ -28,8 +28,9 @@ namespace epm::app
     Q_PROPERTY(epm::app::EntryModel* entries READ entries CONSTANT);
 
   public:
-    explicit Session(QString vaultPath, std::uint32_t kdfPasses = 8,
-                     std::uint32_t kdfMemoryKib = 64 * 1024, int autoLockMs = 5 * 60 * 1000,
+    explicit Session(QString vaultPath);
+    explicit Session(QString vaultPath, std::uint32_t kdfPasses,
+                     std::uint32_t kdfMemoryKib, int autoLockMs = 5 * 60 * 1000,
                      QObject* parent = nullptr);
     ~Session() override;
     Session(const Session&) = delete;

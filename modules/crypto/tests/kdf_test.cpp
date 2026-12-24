@@ -1,4 +1,6 @@
 // KDF: Key Derivation Function
+#include "../source/argon2.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -14,6 +16,8 @@ using epm::crypto::derive_key;
 using epm::crypto::is_valid;
 using epm::crypto::KdfCost;
 using epm::crypto::salt_size;
+using epm::crypto::SecretBuffer;
+using epm::crypto::detail::argon2id;
 
 // -------------------------------------------------------------------------------------------------
 
@@ -70,6 +74,47 @@ TEST_CASE("too low cost is rejected")
   STATIC_REQUIRE_FALSE(is_valid(KdfCost{0, 8}));
   STATIC_REQUIRE_FALSE(is_valid(KdfCost{1, 7}));
   STATIC_REQUIRE(is_valid(KdfCost{1, 8}));
+  STATIC_REQUIRE_FALSE(is_valid(KdfCost{1, 31, 4}));
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("OpenSSL and libsodium agree for one Argon2id lane")
+{
+  const std::array<std::byte, salt_size> salt{std::byte{1}};
+  const auto password = as_bytes("correct horse");
+  const auto sodium = derive_key(password, salt, {2, 32});
+  auto openssl = SecretBuffer::allocate(epm::crypto::key_size);
+  REQUIRE(sodium.has_value());
+  REQUIRE(openssl.has_value());
+
+  const auto derived = argon2id(openssl->bytes(), password, salt, {2, 32, 1, 1});
+  REQUIRE(derived.has_value());
+  CHECK(std::ranges::equal(openssl->bytes(), sodium->bytes()));
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("four Argon2id lanes produce the regression key regardless of thread count")
+{
+  const std::array<std::byte, salt_size> salt{std::byte{1}};
+  const auto password = as_bytes("correct horse");
+  const auto automatic = derive_key(password, salt, {3, 32, 4});
+  auto serial = SecretBuffer::allocate(epm::crypto::key_size);
+  auto parallel = SecretBuffer::allocate(epm::crypto::key_size);
+  REQUIRE(automatic.has_value());
+  REQUIRE(serial.has_value());
+  REQUIRE(parallel.has_value());
+
+  const auto one_thread = argon2id(serial->bytes(), password, salt, {3, 32, 4, 1});
+  const auto four_threads = argon2id(parallel->bytes(), password, salt, {3, 32, 4, 4});
+  REQUIRE(one_thread.has_value());
+  REQUIRE(four_threads.has_value());
+  CHECK(std::ranges::equal(serial->bytes(), parallel->bytes()));
+  CHECK(std::ranges::equal(serial->bytes(), automatic->bytes()));
+
+  CHECK(epm::crypto::to_hex(serial->bytes()) ==
+        "5ab4ef0ea3454a7929b340972b783b0d2de06a49cb09ca6b15d72e9836869610");
 }
 
 // -------------------------------------------------------------------------------------------------

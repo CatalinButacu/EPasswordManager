@@ -21,7 +21,7 @@ Date: 2026-12-13
 
 ```
 EPasswordManager/
-  core/        C++20 + libsodium. No Qt. No OS headers.
+  core/        C++20 + libsodium and OpenSSL. No Qt. No OS headers.
                vault format, crypto, password reports, sync merge.
   platform/    one small interface, one folder for each OS:
                secure key storage, biometric unlock, app data path.
@@ -33,7 +33,7 @@ EPasswordManager/
 
 Rules:
 
-- `core/` depends on libsodium only. Its tests run on any host in seconds.
+- `core/` uses libsodium and OpenSSL for crypto. Its tests run on any host in seconds.
 - `app/` depends on `core/` and `platform/`. It never calls OS APIs directly.
 - `platform/` has one header (`platform.h`) and one `.cpp` for each OS.
 
@@ -50,6 +50,26 @@ Why:
   The same file opens on every device.
 - Each entry carries an id and a change time. Sync merge needs both.
 - No OS-specific code outside `platform/`.
+
+### Vault file header
+
+All integer fields are unsigned and little-endian. The whole header is authenticated
+as associated data for the XChaCha20-Poly1305 payload.
+
+| Field | Format 1 | Format 2 |
+| --- | --- | --- |
+| Magic `EPMV` | 4 bytes | 4 bytes |
+| Format number | 2 bytes (`1`) | 2 bytes (`2`) |
+| Argon2id passes | 4 bytes | 4 bytes |
+| Argon2id memory in KiB | 4 bytes | 4 bytes |
+| Argon2id lanes | Implicitly 1 | 4 bytes |
+| Salt | 16 bytes | 16 bytes |
+
+New vaults use format 2 with Argon2id v1.3 at 12 passes, 64 MiB, and 4 lanes. The memory stays at 64 MiB because an iOS autofill extension has little memory.
+One lane uses libsodium; multiple lanes use OpenSSL. The worker thread count
+is not stored and does not affect the key. The reader accepts 1–16 lanes,
+1–32 passes, and 8 KiB per lane up to 1 GiB total. Format 1 vaults keep their
+original header layout and key derivation on open, save, backup, and sync.
 
 ## 5. Build hosts
 

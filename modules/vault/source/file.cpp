@@ -47,13 +47,18 @@ namespace
   using FileBytes = std::vector<std::byte>;
   using VaultFileResult = std::expected<VaultFile, std::errc>;
 
-  auto header_bytes(KdfCost cost, ByteView salt) -> FileBytes
+  auto header_bytes(std::uint16_t format, KdfCost cost, ByteView salt) -> FileBytes
   {
     FileBytes out;
     out.insert(out.end(), epm::vault::file_magic.begin(), epm::vault::file_magic.end());
-    put(out, epm::vault::file_format);
+    put(out, format);
     put(out, cost.passes);
     put(out, cost.memory_kib);
+    if (format == epm::vault::file_format)
+    {
+      put(out, cost.lanes);
+    }
+
     out.insert(out.end(), salt.begin(), salt.end());
     return out;
   }
@@ -62,9 +67,41 @@ namespace
 
   struct ParsedHeader
   {
+    std::uint16_t format;
     KdfCost cost;
     ByteView salt;
   };
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto valid_file_cost(KdfCost cost) -> bool
+  {
+    using namespace epm::vault;
+    const auto valid = epm::crypto::is_valid(cost);
+    return valid && cost.passes <= max_kdf_passes && cost.memory_kib <= max_kdf_memory_kib;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto parse_cost(Reader& reader, std::uint16_t format) -> std::expected<KdfCost, std::errc>
+  {
+    const auto passes = reader.get<std::uint32_t>();
+    const auto memory_kib = reader.get<std::uint32_t>();
+    const auto lanes = format == epm::vault::legacy_file_format
+        ? std::expected<std::uint32_t, std::errc>{1}
+        : reader.get<std::uint32_t>();
+    if (!passes || !memory_kib || !lanes)
+    {
+      return std::unexpected(std::errc::bad_message);
+    }
+
+    const KdfCost cost{*passes, *memory_kib, *lanes};
+    if (!valid_file_cost(cost))
+    {
+      return std::unexpected(std::errc::bad_message);
+    }
+    return cost;
+  }
 
   // -----------------------------------------------------------------------------------------------
 
@@ -72,41 +109,30 @@ namespace
   {
     using namespace epm::vault;
 
-    if (bytes.size() < header_size)
+    if (bytes.size() < legacy_header_size)
     {
       return std::unexpected(std::errc::bad_message);
     }
 
-    Reader reader{bytes.first(header_size)};
+    Reader reader{bytes};
     const auto magic = reader.take(file_magic.size());
     const auto format = reader.get<std::uint16_t>();
-    const auto passes = reader.get<std::uint32_t>();
-    const auto memory_kib = reader.get<std::uint32_t>();
-    const auto salt = reader.take(epm::crypto::salt_size);
-    if (!magic || !format || !passes || !memory_kib || !salt)
+    if (!magic || !format || !std::ranges::equal(*magic, file_magic))
     {
       return std::unexpected(std::errc::bad_message);
     }
-
-    if (!std::ranges::equal(*magic, file_magic))
-    {
-      return std::unexpected(std::errc::bad_message);
-    }
-    if (*format != file_format)
+    if (*format != legacy_file_format && *format != file_format)
     {
       return std::unexpected(std::errc::not_supported);
     }
 
-    if (*passes > max_kdf_passes || *memory_kib > max_kdf_memory_kib)
+    const auto cost = parse_cost(reader, *format);
+    const auto salt = reader.take(epm::crypto::salt_size);
+    if (!cost || !salt)
     {
       return std::unexpected(std::errc::bad_message);
     }
-    const KdfCost cost{*passes, *memory_kib};
-    if (!epm::crypto::is_valid(cost))
-    {
-      return std::unexpected(std::errc::bad_message);
-    }
-    return ParsedHeader{cost, *salt};
+    return ParsedHeader{*format, *cost, *salt};
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -162,14 +188,10 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
-  auto write_and_close(FileStream& file, ByteView header, ByteView sealed) -> bool
+  auto write_and_close(FileStream& file, ByteView bytes) -> bool
   {
     auto* stream = file.get();
-    if (!write_bytes(stream, header))
-    {
-      return false;
-    }
-    if (!write_bytes(stream, sealed))
+    if (!write_bytes(stream, bytes))
     {
       return false;
     }
@@ -229,7 +251,7 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
-  auto write_file(const std::filesystem::path& path, ByteView header, ByteView sealed)
+  auto write_file(const std::filesystem::path& path, ByteView bytes)
       -> std::expected<void, std::errc>
   {
     auto temporary = path;
@@ -245,7 +267,7 @@ namespace
       return discard_temporary(file, temporary);
     }
 
-    if (!write_and_close(file, header, sealed))
+    if (!write_and_close(file, bytes))
     {
       return discard_temporary(file, temporary);
     }
@@ -271,6 +293,10 @@ auto VaultFile::create(std::filesystem::path path, ByteView password, KdfCost co
   if (std::filesystem::exists(path, error))
   {
     return std::unexpected(std::errc::file_exists);
+  }
+  if (!valid_file_cost(cost))
+  {
+    return std::unexpected(std::errc::invalid_argument);
   }
 
   VaultFile file;
@@ -323,6 +349,7 @@ auto VaultFile::open_blob(std::filesystem::path path, ByteView password, ByteVie
 
   VaultFile file;
   file.path_ = std::move(path);
+  file.format_ = header->format;
   file.cost_ = header->cost;
   std::ranges::copy(header->salt, file.salt_.begin());
 
@@ -352,8 +379,7 @@ auto VaultFile::save(Vault next) -> std::expected<void, std::errc>
   {
     return std::unexpected(blob.error());
   }
-  const ByteView bytes{*blob};
-  const auto saved = write_file(path_, bytes.first(header_size), bytes.subspan(header_size));
+  const auto saved = write_file(path_, *blob);
   if (!saved)
   {
     return std::unexpected(saved.error());
@@ -374,7 +400,7 @@ auto VaultFile::vault() const noexcept -> const Vault&
 
 auto VaultFile::encrypted_blob(const Vault& vault) const -> std::expected<FileBytes, std::errc>
 {
-  auto header = header_bytes(cost_, salt_);
+  auto header = header_bytes(format_, cost_, salt_);
   const auto body = epm::vault::encode(vault.entries());
   const auto sealed = epm::crypto::seal(key_.bytes(), body, header);
   if (!sealed)
@@ -389,18 +415,22 @@ auto VaultFile::encrypted_blob(const Vault& vault) const -> std::expected<FileBy
 
 auto VaultFile::decrypt_blob(ByteView blob) const -> std::expected<Vault, std::errc>
 {
-  const auto header = header_bytes(cost_, salt_);
-  const auto size = blob.size();
-  if (size < header_size || !std::ranges::equal(blob.first(header_size), header))
+  const auto header = header_bytes(format_, cost_, salt_);
+  const auto size = header.size();
+  if (blob.size() < size)
   {
     return std::unexpected(std::errc::bad_message);
   }
-  const auto plain = epm::crypto::open(key_.bytes(), blob.subspan(header_size), header);
+  if (!std::ranges::equal(blob.first(size), header))
+  {
+    return std::unexpected(std::errc::bad_message);
+  }
+
+  const auto plain = epm::crypto::open(key_.bytes(), blob.subspan(size), header);
   if (!plain)
   {
     return std::unexpected(plain.error());
   }
-
   auto entries = epm::vault::decode(plain->bytes());
   if (!entries)
   {

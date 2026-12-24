@@ -3,6 +3,7 @@
 include(CMakeFindDependencyMacro)
 find_dependency(epm_contracts 0.1 CONFIG)
 find_dependency(unofficial-sodium CONFIG)
+find_dependency(OpenSSL 3.2 COMPONENTS Crypto)
 
 include("${CMAKE_CURRENT_LIST_DIR}/epm_cryptoTargets.cmake")
 

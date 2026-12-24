@@ -150,6 +150,10 @@ auto epm::update::seal_key_file(std::span<const std::byte> secret,
 {
   EPM_ASSERT(secret.size() == epm::crypto::sign_secret_size);
   EPM_ASSERT(epm::crypto::is_valid(cost));
+  if (cost.lanes != 1)
+  {
+    return std::unexpected(std::errc::invalid_argument);
+  }
 
   std::array<std::byte, epm::crypto::salt_size> salt{};
   const auto filled = epm::crypto::fill_random(salt);
