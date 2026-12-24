@@ -36,6 +36,8 @@ Page {
     id: viewport
 
     anchors.fill: parent
+    // Keeps the buttons above the phone keyboard.
+    anchors.bottomMargin: Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
     contentWidth: viewport.width
     contentHeight: Math.max(viewport.height, unlockCard.height + 2 * Theme.space24)
     clip: true
@@ -99,6 +101,7 @@ Page {
         AppField {
           id: password
 
+          secret: true
           placeholderText: "Master password"
           echoMode: showPassword.checked ? TextInput.Normal : TextInput.Password
           font.family: Theme.passwordFamily
@@ -133,6 +136,7 @@ Page {
         AppField {
           id: confirm
 
+          secret: true
           visible: !page.session.vaultExists
           placeholderText: "Repeat master password"
           echoMode: showConfirm.checked ? TextInput.Normal : TextInput.Password

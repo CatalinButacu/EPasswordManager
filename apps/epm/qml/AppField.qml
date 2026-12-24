@@ -6,6 +6,11 @@ TextField {
   id: field
 
   property url leadingIcon
+  property bool secret: false
+
+  // Stops the phone keyboard from learning a password, also while it is shown.
+  inputMethodHints: field.secret
+      ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase : Qt.ImhNone
 
   implicitHeight: Theme.controlHeight
   padding: Theme.space12

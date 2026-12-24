@@ -108,6 +108,7 @@ Page {
           AppField {
             id: passwordField
 
+            secret: true
             Accessible.name: "Password"
             echoMode: show.checked ? TextInput.Normal : TextInput.Password
             font.family: Theme.passwordFamily
