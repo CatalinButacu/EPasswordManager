@@ -19,27 +19,31 @@ namespace epm::app
   class UpdateChecker : public QObject
   {
     Q_OBJECT
-    Q_PROPERTY(bool available READ available CONSTANT)
-    Q_PROPERTY(bool asked READ asked NOTIFY settingsChanged)
-    Q_PROPERTY(bool enabled READ enabled NOTIFY settingsChanged)
-    Q_PROPERTY(QString newVersion READ newVersion NOTIFY updateChanged)
-    Q_PROPERTY(QString notesUrl READ notesUrl NOTIFY updateChanged)
-    Q_PROPERTY(bool canInstall READ canInstall CONSTANT)
-    Q_PROPERTY(bool busy READ busy NOTIFY installChanged)
-    Q_PROPERTY(qreal progress READ progress NOTIFY installChanged)
-    Q_PROPERTY(QString error READ error NOTIFY installChanged)
+    Q_PROPERTY(bool available READ available CONSTANT);
+    Q_PROPERTY(bool asked READ asked NOTIFY settingsChanged);
+    Q_PROPERTY(bool enabled READ enabled NOTIFY settingsChanged);
+    Q_PROPERTY(QString newVersion READ newVersion NOTIFY updateChanged);
+    Q_PROPERTY(QString notesUrl READ notesUrl NOTIFY updateChanged);
+    Q_PROPERTY(bool canInstall READ canInstall CONSTANT);
+    Q_PROPERTY(bool busy READ busy NOTIFY installChanged);
+    Q_PROPERTY(qreal progress READ progress NOTIFY installChanged);
+    Q_PROPERTY(QString error READ error NOTIFY installChanged);
 
   public:
     using Reply = std::function<void(std::optional<QByteArray>)>;
     using Fetch = std::function<void(const QUrl& url, qint64 maxBytes, Reply reply)>;
     using Progress = std::function<void(qreal)>;
     using Done = std::function<void(bool)>;
-    using Download = std::function<void(const QUrl& url, qint64 size, const QString& path, Progress, Done)>;
+    using Download = std::function<void(const QUrl&, qint64, const QString&, Progress, Done)>;
     using Launcher = std::function<bool(const QString& path, const QStringList& arguments)>;
 
     UpdateChecker(QSettings& settings, QString publicKeyHex, QString currentVersion, Fetch fetch,
                   Download download = {}, Launcher launcher = {}, QString dataLocation = {});
     ~UpdateChecker() override;
+    UpdateChecker(const UpdateChecker&) = delete;
+    UpdateChecker(UpdateChecker&&) = delete;
+    auto operator=(const UpdateChecker&) -> UpdateChecker& = delete;
+    auto operator=(UpdateChecker&&) -> UpdateChecker& = delete;
 
     [[nodiscard]] static auto networkFetch(QNetworkAccessManager& network) -> Fetch;
     [[nodiscard]] static auto networkDownload(QNetworkAccessManager& network) -> Download;
@@ -59,7 +63,7 @@ namespace epm::app
     Q_INVOKABLE void skip();
     Q_INVOKABLE void openDownload() const;
     Q_INVOKABLE void openNotes() const;
-    Q_INVOKABLE auto installUpdate() -> void;
+    Q_INVOKABLE void installUpdate();
 
     auto start() -> void;
 

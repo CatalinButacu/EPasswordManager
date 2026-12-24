@@ -19,26 +19,28 @@ namespace epm::app
   class SyncClient : public QObject
   {
     Q_OBJECT
-    Q_PROPERTY(bool available READ available CONSTANT)
-    Q_PROPERTY(bool configured READ configured NOTIFY changed)
-    Q_PROPERTY(bool busy READ busy NOTIFY changed)
-    Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY changed)
-    Q_PROPERTY(bool joinReady READ joinReady NOTIFY changed)
-    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(bool available READ available CONSTANT);
+    Q_PROPERTY(bool configured READ configured NOTIFY changed);
+    Q_PROPERTY(bool busy READ busy NOTIFY changed);
+    Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY changed);
+    Q_PROPERTY(bool joinReady READ joinReady NOTIFY changed);
+    Q_PROPERTY(QString error READ error NOTIFY changed);
 
   public:
+    using Headers = QMap<QByteArray, QByteArray>;
+
     struct Request
     {
       QByteArray method;
       QByteArray path;
-      QMap<QByteArray, QByteArray> headers;
+      Headers headers;
       QByteArray body;
     };
 
     struct Response
     {
       int status = 0;
-      QMap<QByteArray, QByteArray> headers;
+      Headers headers;
       QByteArray body;
     };
 
@@ -59,8 +61,13 @@ namespace epm::app
     using Done = std::function<void(Result)>;
     using Clock = std::function<qint64()>;
 
-    SyncClient(Session& session, Transport transport, QUrl baseUrl = configuredUrl(), Clock clock = {});
+    SyncClient(Session& session, Transport transport, QUrl baseUrl = configuredUrl(),
+               Clock clock = {});
     ~SyncClient() override;
+    SyncClient(const SyncClient&) = delete;
+    SyncClient(SyncClient&&) = delete;
+    auto operator=(const SyncClient&) -> SyncClient& = delete;
+    auto operator=(SyncClient&&) -> SyncClient& = delete;
 
     [[nodiscard]] static auto configuredUrl() -> QUrl;
     [[nodiscard]] static auto networkTransport(QNetworkAccessManager& network) -> Transport;

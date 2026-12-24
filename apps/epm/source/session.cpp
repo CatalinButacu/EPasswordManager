@@ -38,7 +38,7 @@ using epm::app::EntryRow;
 using epm::app::Session;
 using epm::crypto::SecretText;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 struct Session::State
 {
@@ -47,10 +47,13 @@ struct Session::State
   std::optional<epm::vault::VaultFile> file;
 };
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
+  using Bytes = std::span<const std::byte>;
+  using VaultClock = std::filesystem::file_time_type::clock;
+
   auto to_secret(const QString& text) -> SecretText
   {
     QByteArray utf8 = text.toUtf8();
@@ -59,53 +62,65 @@ namespace
     return secret;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto to_qstring(const SecretText& text) -> QString
   {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto to_qstring(const std::string& text) -> QString
   {
     return QString::fromStdString(text);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto bytes_of(const SecretText& text) -> std::span<const std::byte>
+  auto bytes_of(const SecretText& text) -> Bytes
   {
     return std::as_bytes(std::span{text});
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto bytes_of(QByteArrayView bytes) -> std::span<const std::byte>
+  auto bytes_of(QByteArrayView bytes) -> Bytes
   {
     return std::as_bytes(std::span{bytes.data(), static_cast<std::size_t>(bytes.size())});
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto to_byte_array(std::span<const std::byte> bytes) -> QByteArray
+  auto to_byte_array(Bytes bytes) -> QByteArray
   {
     return {reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  auto same_entry(const epm::vault::Entry& left, const epm::vault::Entry& right) -> bool
+  {
+    const auto encoded = epm::vault::encode(std::span{&left, 1});
+    return encoded == epm::vault::encode(std::span{&right, 1});
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
   auto same_vault(const epm::vault::Vault& left, const epm::vault::Vault& right) -> bool
   {
-    if (left.entries().size() != right.entries().size())
+    const auto left_entries = left.entries();
+    const auto right_entries = right.entries();
+    const auto left_size = left_entries.size();
+    if (left_size != right_entries.size())
     {
       return false;
     }
-    for (const auto& entry : left.entries())
+
+    for (const auto& entry : left_entries)
     {
       const auto* other = right.find(entry.id);
-      if (!other || epm::vault::encode(std::span{&entry, 1}) != epm::vault::encode(std::span{other, 1}))
+      if (!other || !same_entry(entry, *other))
       {
         return false;
       }
@@ -113,7 +128,7 @@ namespace
     return true;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto message(std::errc code) -> QString
   {
@@ -125,15 +140,16 @@ namespace
         return QStringLiteral("The vault file does not exist.");
       case std::errc::file_exists:
         return QStringLiteral("A vault file already exists.");
+
       default:
       {
-        const std::string text = std::make_error_code(code).message();
-        return QString::fromStdString(text);
+        const auto error = std::make_error_code(code);
+        return QString::fromStdString(error.message());
       }
     }
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto backup_message(std::errc code) -> QString
   {
@@ -148,7 +164,7 @@ namespace
     }
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto master_message(epm::health::MasterIssue issue) -> QString
   {
@@ -160,13 +176,14 @@ namespace
         return QStringLiteral("Use a longer password, or mix letters, digits and symbols.");
       case epm::health::MasterIssue::common:
         return QStringLiteral("This password is too common. Choose another one.");
+
       case epm::health::MasterIssue::none:
         return {};
     }
     return {};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto issue_name(epm::health::Issue issue) -> QString
   {
@@ -182,7 +199,7 @@ namespace
     return {};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto hash_of(const QString& text) -> QByteArray
   {
@@ -190,23 +207,71 @@ namespace
     return QCryptographicHash::hash(utf8, QCryptographicHash::Sha256);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto mark_private(QMimeData& data) -> void
+  auto put_on_clipboard(const QString& text) -> void
   {
+#ifdef Q_OS_ANDROID
+    const auto context = QNativeInterface::QAndroidApplication::context();
+    const auto value = QJniObject::fromString(text);
+    QJniObject::callStaticMethod<void>("org/epasswordmanager/app/MainActivity", "copySecret",
+                                      "(Landroid/content/Context;Ljava/lang/String;)V",
+                                      context.object<jobject>(), value.object<jstring>());
+#else
+    auto* data = new QMimeData;
+    data->setText(text);
+
     const QByteArray zero(4, 0);
-    data.setData(QStringLiteral("application/x-qt-windows-mime;value=\"ExcludeClipboardContentFromMonitorProcessing\""),
-                 zero);
-    data.setData(QStringLiteral("application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\""), zero);
-    data.setData(QStringLiteral("application/x-qt-windows-mime;value=\"CanUploadToCloudClipboard\""), zero);
+    data->setData(QStringLiteral("application/x-qt-windows-mime;"
+                                "value=\"ExcludeClipboardContentFromMonitorProcessing\""), zero);
+    data->setData(QStringLiteral("application/x-qt-windows-mime;"
+                                "value=\"CanIncludeInClipboardHistory\""), zero);
+    data->setData(QStringLiteral("application/x-qt-windows-mime;"
+                                "value=\"CanUploadToCloudClipboard\""), zero);
+
+    auto* clipboard = QGuiApplication::clipboard();
+    clipboard->setMimeData(data);
+#endif
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto clear_copied_secret(QByteArray& copied_hash) -> void
+  {
+    auto* clipboard = QGuiApplication::clipboard();
+    const auto current = hash_of(clipboard->text());
+    if (current == copied_hash)
+    {
+      clipboard->clear();
+    }
+    copied_hash.clear();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto save_joined_blob(QTemporaryFile& temporary, const QFileInfo& info, QByteArrayView blob)
+      -> bool
+  {
+    if (!temporary.open())
+    {
+      return false;
+    }
+    const auto size = blob.size();
+    const auto written = temporary.write(blob.data(), size);
+    if (written != size || !temporary.flush())
+    {
+      return false;
+    }
+    return temporary.rename(info.absoluteFilePath());
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-Session::Session(QString vaultPath, std::uint32_t kdfPasses, std::uint32_t kdfMemoryKib, int autoLockMs,
-                 QObject* parent)
-    : QObject{parent}, vaultPath_{std::move(vaultPath)}, kdfPasses_{kdfPasses}, kdfMemoryKib_{kdfMemoryKib},
+Session::Session(QString vaultPath, std::uint32_t kdfPasses, std::uint32_t kdfMemoryKib,
+                 int autoLockMs, QObject* parent)
+    : QObject{parent}, vaultPath_{std::move(vaultPath)}, kdfPasses_{kdfPasses},
+      kdfMemoryKib_{kdfMemoryKib},
       state_{std::make_unique<State>()}, entries_{new EntryModel{this}}
 {
   idleTimer_.setSingleShot(true);
@@ -214,25 +279,25 @@ Session::Session(QString vaultPath, std::uint32_t kdfPasses, std::uint32_t kdfMe
   connect(&idleTimer_, &QTimer::timeout, this, &Session::lock);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 Session::~Session() = default;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::unlocked() const -> bool
 {
   return state_->file.has_value();
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::vaultExists() const -> bool
 {
   return QFileInfo::exists(vaultPath_);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::backupExists() const -> bool
 {
@@ -240,21 +305,21 @@ auto Session::backupExists() const -> bool
   return QFileInfo::exists(QString::fromStdWString(path.wstring()));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::error() const -> QString
 {
   return error_;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::entries() const -> epm::app::EntryModel*
 {
   return entries_;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::create(const QString& password, const QString& confirm) -> bool
 {
@@ -289,7 +354,7 @@ auto Session::create(const QString& password, const QString& confirm) -> bool
   return true;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::masterHint(const QString& password) const -> QString
 {
@@ -300,7 +365,7 @@ auto Session::masterHint(const QString& password) const -> QString
   return master_message(epm::health::check_master(to_secret(password)));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::suggestPassphrase() const -> QString
 {
@@ -312,7 +377,7 @@ auto Session::suggestPassphrase() const -> QString
   return to_qstring(*phrase);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::open(const QString& password) -> bool
 {
@@ -330,12 +395,13 @@ auto Session::open(const QString& password) -> bool
   return true;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::backupInfo(const QString& password) -> QVariantMap
 {
   setError({});
   const SecretText secret = to_secret(password);
+
   const auto info = epm::vault::inspect_backup(vaultPath_.toStdWString(), bytes_of(secret));
   if (!info)
   {
@@ -343,24 +409,28 @@ auto Session::backupInfo(const QString& password) -> QVariantMap
     return {};
   }
 
-  // Not std::chrono::clock_cast: the Android standard library does not have it.
-  const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(info->saved -
-                                                                         std::filesystem::file_time_type::clock::now());
-  const auto millis =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()) + age;
+  using std::chrono::duration_cast;
+  using std::chrono::milliseconds;
+  const auto age = duration_cast<milliseconds>(info->saved - VaultClock::now());
+  const auto now = std::chrono::system_clock::now();
+  const auto millis = duration_cast<milliseconds>(now.time_since_epoch()) + age;
   const auto saved = QDateTime::fromMSecsSinceEpoch(millis.count());
   return {{QStringLiteral("entries"), static_cast<int>(info->entries)},
           {QStringLiteral("saved"), saved.toString(QStringLiteral("yyyy-MM-dd HH:mm"))}};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::restoreBackup(const QString& password) -> bool
 {
   setError({});
   const SecretText secret = to_secret(password);
-  const auto stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")).toStdString();
-  const auto restored = epm::vault::restore_backup(vaultPath_.toStdWString(), bytes_of(secret), stamp);
+
+  const auto now = QDateTime::currentDateTime();
+  const auto formatted = now.toString(QStringLiteral("yyyyMMdd-HHmmss"));
+  const auto stamp = formatted.toStdString();
+  const auto path = vaultPath_.toStdWString();
+  const auto restored = epm::vault::restore_backup(path, bytes_of(secret), stamp);
   if (!restored)
   {
     setError(backup_message(restored.error()));
@@ -375,7 +445,7 @@ auto Session::restoreBackup(const QString& password) -> bool
   return opened;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::lock() -> void
 {
@@ -385,7 +455,7 @@ auto Session::lock() -> void
   emit unlockedChanged();
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::entry(int row) const -> QVariantMap
 {
@@ -399,18 +469,20 @@ auto Session::entry(int row) const -> QVariantMap
     return {};
   }
 
-  const auto all = state_->file->vault().entries();
+  const auto& vault = state_->file->vault();
+  const auto all = vault.entries();
   const epm::vault::Entry& stored = all[static_cast<std::size_t>(index)];
   QVariantMap map;
   map.insert(QStringLiteral("title"), to_qstring(stored.title));
   map.insert(QStringLiteral("username"), to_qstring(stored.username));
   map.insert(QStringLiteral("url"), to_qstring(stored.url));
+
   map.insert(QStringLiteral("password"), to_qstring(stored.password));
   map.insert(QStringLiteral("notes"), to_qstring(stored.notes));
   return map;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::saveEntry(int row, const QString& title, const QString& username, const QString& url,
                         const QString& password, const QString& notes) -> bool
@@ -444,6 +516,7 @@ auto Session::saveEntry(int row, const QString& title, const QString& username, 
   {
     return false;
   }
+
   const auto all = next.entries();
   entry.id = all[static_cast<std::size_t>(index)].id;
   const auto updated = next.update(std::move(entry));
@@ -455,7 +528,7 @@ auto Session::saveEntry(int row, const QString& title, const QString& username, 
   return state_->saveAndRefresh(*this, std::move(next));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::removeEntry(int row) -> bool
 {
@@ -481,7 +554,7 @@ auto Session::removeEntry(int row) -> bool
   return state_->saveAndRefresh(*this, std::move(next));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::generatePassword() const -> QString
 {
@@ -493,7 +566,7 @@ auto Session::generatePassword() const -> QString
   return to_qstring(*password);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::setFilter(const QString& text) -> void
 {
@@ -501,7 +574,7 @@ auto Session::setFilter(const QString& text) -> void
   refresh();
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::setError(const QString& text) -> void
 {
@@ -513,7 +586,7 @@ auto Session::setError(const QString& text) -> void
   emit errorChanged();
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::afterUnlock() -> void
 {
@@ -524,9 +597,10 @@ auto Session::afterUnlock() -> void
   emit vaultExistsChanged();
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next, bool localEdit) -> bool
+auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next, bool localEdit)
+    -> bool
 {
   const bool hadBackup = session.backupExists();
   const auto saved = file->save(std::move(next));
@@ -535,6 +609,7 @@ auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next, bo
     session.setError(message(saved.error()));
     return false;
   }
+
   session.setError({});
   session.refresh();
   if (hadBackup != session.backupExists())
@@ -548,7 +623,7 @@ auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next, bo
   return true;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::refresh() -> void
 {
@@ -565,21 +640,25 @@ auto Session::refresh() -> void
   for (const epm::vault::Entry* found : vault.search(filter))
   {
     const auto index = static_cast<int>(found - all.data());
-    rows.append(EntryRow{to_qstring(found->title), to_qstring(found->username), to_qstring(found->url), index});
+    rows.append(EntryRow{to_qstring(found->title), to_qstring(found->username),
+                         to_qstring(found->url), index});
   }
+
   entries_->reset(std::move(rows));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::syncFingerprint() const -> QByteArray
 {
-  return to_byte_array(epm::crypto::sha256(epm::vault::encode(state_->file->vault().entries())));
+  const auto& vault = state_->file->vault();
+  return to_byte_array(epm::crypto::sha256(epm::vault::encode(vault.entries())));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto Session::syncSnapshot(QByteArrayView remote, bool forceUpload) -> std::expected<SyncSnapshot, QString>
+auto Session::syncSnapshot(QByteArrayView remote, bool forceUpload)
+    -> std::expected<SyncSnapshot, QString>
 {
   if (!state_->file)
   {
@@ -588,6 +667,7 @@ auto Session::syncSnapshot(QByteArrayView remote, bool forceUpload) -> std::expe
   auto& file = *state_->file;
   std::optional<epm::vault::MergeResult> merged;
   bool matchesRemote = false;
+
   if (!remote.isEmpty())
   {
     const auto decoded = file.decrypt_blob(bytes_of(remote));
@@ -598,10 +678,11 @@ auto Session::syncSnapshot(QByteArrayView remote, bool forceUpload) -> std::expe
     merged = epm::vault::merge(file.vault(), *decoded);
     matchesRemote = same_vault(merged->vault, *decoded);
   }
+
   const auto& next = merged ? merged->vault : file.vault();
-  const auto encoded = epm::vault::encode(next.entries());
-  const auto fingerprint = epm::crypto::sha256(encoded);
+  const auto fingerprint = epm::crypto::sha256(epm::vault::encode(next.entries()));
   SyncSnapshot snapshot{to_byte_array(fingerprint), {}, matchesRemote};
+
   if (!matchesRemote || forceUpload)
   {
     const auto blob = file.encrypted_blob(next);
@@ -611,16 +692,19 @@ auto Session::syncSnapshot(QByteArrayView remote, bool forceUpload) -> std::expe
     }
     snapshot.blob = to_byte_array(*blob);
   }
-  if (merged && merged->from_remote != 0 && !state_->saveAndRefresh(*this, std::move(merged->vault), false))
+
+  const bool changed = merged && merged->from_remote != 0;
+  if (changed && !state_->saveAndRefresh(*this, std::move(merged->vault), false))
   {
     return std::unexpected(error());
   }
   return snapshot;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto Session::protectSyncState(QByteArrayView bytes, bool decrypt) const -> std::expected<QByteArray, QString>
+auto Session::protectSyncState(QByteArrayView bytes, bool decrypt) const
+    -> std::expected<QByteArray, QString>
 {
   if (!state_->file)
   {
@@ -631,6 +715,7 @@ auto Session::protectSyncState(QByteArrayView bytes, bool decrypt) const -> std:
   {
     return std::unexpected(message(key.error()));
   }
+
   const auto data = bytes_of(bytes);
   if (decrypt)
   {
@@ -641,6 +726,7 @@ auto Session::protectSyncState(QByteArrayView bytes, bool decrypt) const -> std:
     }
     return to_byte_array(plain->bytes());
   }
+
   const auto sealed = epm::crypto::seal(key->bytes(), data, {});
   if (!sealed)
   {
@@ -649,23 +735,29 @@ auto Session::protectSyncState(QByteArrayView bytes, bool decrypt) const -> std:
   return to_byte_array(*sealed);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto Session::installJoinedVault(QByteArrayView blob, const QString& password) -> std::optional<QByteArray>
+auto Session::installJoinedVault(QByteArrayView blob, const QString& password)
+    -> std::optional<QByteArray>
 {
-  if (unlocked() || vaultExists())
+  const auto already_unlocked = unlocked();
+  if (already_unlocked || vaultExists())
   {
     setError(tr("A vault already exists."));
     return std::nullopt;
   }
   const SecretText secret = to_secret(password);
-  auto file = epm::vault::VaultFile::open_blob(vaultPath_.toStdWString(), bytes_of(secret), bytes_of(blob));
+  auto file =
+      epm::vault::VaultFile::open_blob(vaultPath_.toStdWString(), bytes_of(secret), bytes_of(blob));
+
   if (!file)
   {
     setError(message(file.error()));
     return std::nullopt;
   }
-  const auto encoded = epm::vault::encode(file->vault().entries());
+
+  const auto& vault = file->vault();
+  const auto encoded = epm::vault::encode(vault.entries());
   auto fingerprint = to_byte_array(epm::crypto::sha256(encoded));
   const QFileInfo info{vaultPath_};
   if (!QDir{}.mkpath(info.absolutePath()))
@@ -673,9 +765,9 @@ auto Session::installJoinedVault(QByteArrayView blob, const QString& password) -
     setError(tr("The vault folder could not be created."));
     return std::nullopt;
   }
+
   QTemporaryFile temporary{info.absoluteFilePath() + QStringLiteral(".join-XXXXXX")};
-  if (!temporary.open() || temporary.write(blob.data(), blob.size()) != blob.size() || !temporary.flush() ||
-      !temporary.rename(info.absoluteFilePath()))
+  if (!save_joined_blob(temporary, info, blob))
   {
     setError(tr("The downloaded vault could not be saved."));
     return std::nullopt;
@@ -685,7 +777,7 @@ auto Session::installJoinedVault(QByteArrayView blob, const QString& password) -
   return fingerprint;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::rollbackJoinedVault() -> bool
 {
@@ -698,7 +790,7 @@ auto Session::rollbackJoinedVault() -> bool
   return true;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::report() const -> QVariantList
 {
@@ -707,20 +799,21 @@ auto Session::report() const -> QVariantList
     return {};
   }
 
-  const auto all = state_->file->vault().entries();
+  const auto& vault = state_->file->vault();
+  const auto all = vault.entries();
   const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
   QVariantList rows;
+
   for (const epm::health::Finding& finding : epm::health::check(all, now))
   {
     const auto same_id = [&finding](const epm::vault::Entry& entry) -> bool
-    {
-      return entry.id == finding.id;
-    };
+    { return entry.id == finding.id; };
     const auto found = std::ranges::find_if(all, same_id);
     if (found == all.end())
     {
       continue;
     }
+
     QVariantMap row;
     row.insert(QStringLiteral("title"), to_qstring(found->title));
     row.insert(QStringLiteral("issue"), issue_name(finding.issue));
@@ -729,47 +822,27 @@ auto Session::report() const -> QVariantList
   return rows;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::copySecret(const QString& text) -> void
 {
-#ifdef Q_OS_ANDROID
-  QJniObject::callStaticMethod<void>("org/epasswordmanager/app/MainActivity", "copySecret",
-                                     "(Landroid/content/Context;Ljava/lang/String;)V",
-                                     QNativeInterface::QAndroidApplication::context().object<jobject>(),
-                                     QJniObject::fromString(text).object<jstring>());
-#else
-  auto* data = new QMimeData;
-  data->setText(text);
-  mark_private(*data);
-  QGuiApplication::clipboard()->setMimeData(data);
-#endif
+  put_on_clipboard(text);
   copiedHash_ = hash_of(text);
 
   constexpr int clear_after_ms = 30 * 1000;
-  QTimer::singleShot(clear_after_ms, this,
-                     [this]() -> void
-                     {
-                       QClipboard* clipboard = QGuiApplication::clipboard();
-                       const QByteArray current = hash_of(clipboard->text());
-                       if (current == copiedHash_)
-                       {
-                         clipboard->clear();
-                       }
-                       copiedHash_.clear();
-                     });
+  QTimer::singleShot(clear_after_ms, this, [this]() -> void { clear_copied_secret(copiedHash_); });
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::copyPassword(int row) -> void
 {
   const QVariantMap stored = entry(row);
-  const QString password = stored.value(QStringLiteral("password")).toString();
-  copySecret(password);
+  const auto password = stored.value(QStringLiteral("password"));
+  copySecret(password.toString());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::touch() -> void
 {
@@ -779,7 +852,7 @@ auto Session::touch() -> void
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::candidates(const QString& windowTitle, const QString& search) const -> QVariantList
 {
@@ -791,6 +864,7 @@ auto Session::candidates(const QString& windowTitle, const QString& search) cons
   const epm::vault::Vault& vault = state_->file->vault();
   const auto all = vault.entries();
   std::vector<const epm::vault::Entry*> found;
+
   if (search.isEmpty())
   {
     const std::string title = windowTitle.toStdString();
@@ -809,12 +883,13 @@ auto Session::candidates(const QString& windowTitle, const QString& search) cons
     row.insert(QStringLiteral("index"), static_cast<int>(stored - all.data()));
     row.insert(QStringLiteral("title"), to_qstring(stored->title));
     row.insert(QStringLiteral("username"), to_qstring(stored->username));
+
     rows.append(row);
   }
   return rows;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto Session::credentials(int vaultIndex) const -> std::optional<std::pair<QString, QString>>
 {
@@ -827,7 +902,8 @@ auto Session::credentials(int vaultIndex) const -> std::optional<std::pair<QStri
     return std::nullopt;
   }
 
-  const auto all = state_->file->vault().entries();
+  const auto& vault = state_->file->vault();
+  const auto all = vault.entries();
   const auto index = static_cast<std::size_t>(vaultIndex);
   if (index >= all.size())
   {
@@ -842,4 +918,4 @@ auto Session::credentials(int vaultIndex) const -> std::optional<std::pair<QStri
   return std::pair{to_qstring(stored.username), to_qstring(stored.password)};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

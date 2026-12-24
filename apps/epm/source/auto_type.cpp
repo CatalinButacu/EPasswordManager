@@ -11,12 +11,12 @@
 
 using epm::app::AutoType;
 
-// ---------------------------------------------------------------------------------------------------------------------
-
 namespace
 {
 #ifdef _WIN32
-  auto add_key(std::vector<INPUT>& inputs, WORD key) -> void
+  using KeyInputs = std::vector<INPUT>;
+
+  auto add_key(KeyInputs& inputs, WORD key) -> void
   {
     INPUT down{};
     down.type = INPUT_KEYBOARD;
@@ -27,9 +27,9 @@ namespace
     inputs.push_back(up);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto add_text(std::vector<INPUT>& inputs, const QString& text) -> void
+  auto add_text(KeyInputs& inputs, const QString& text) -> void
   {
     for (const QChar character : text)
     {
@@ -39,12 +39,13 @@ namespace
       down.ki.dwFlags = KEYEVENTF_UNICODE;
       INPUT up = down;
       up.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+
       inputs.push_back(down);
       inputs.push_back(up);
     }
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto activate_own(HWND own) -> void
   {
@@ -60,7 +61,7 @@ namespace
     AttachThreadInput(own_thread, foreground_thread, FALSE);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto bring_to_front(HWND window) -> bool
   {
@@ -78,9 +79,8 @@ namespace
 #endif
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-
-auto epm::app::type_credentials(quintptr window, const QString& username, const QString& password) -> bool
+auto epm::app::type_credentials(quintptr window, const QString& username, const QString& password)
+    -> bool
 {
 #ifdef _WIN32
   const auto target = reinterpret_cast<HWND>(window);
@@ -93,70 +93,75 @@ auto epm::app::type_credentials(quintptr window, const QString& username, const 
     return false;
   }
 
-  std::vector<INPUT> inputs;
+  KeyInputs inputs;
   add_text(inputs, username);
   add_key(inputs, VK_TAB);
   add_text(inputs, password);
   add_key(inputs, VK_RETURN);
-  const UINT sent = SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
+  const auto count = inputs.size();
+  const UINT sent = SendInput(static_cast<UINT>(count), inputs.data(), sizeof(INPUT));
   SecureZeroMemory(inputs.data(), inputs.size() * sizeof(INPUT));
-  return sent == inputs.size();
+
+  return sent == count;
 #else
   return false;
 #endif
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 AutoType::AutoType(Session& session, QObject* parent) : QObject{parent}, session_{session}
 {
 #ifdef _WIN32
-  registered_ =
-      RegisterHotKey(nullptr, epm::app::auto_type_hotkey_id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'A') != FALSE;
+  constexpr auto modifiers = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+  registered_ = RegisterHotKey(nullptr, epm::app::auto_type_hotkey_id, modifiers, 'A') != FALSE;
   if (registered_)
   {
-    QCoreApplication::instance()->installNativeEventFilter(this);
+    auto* application = QCoreApplication::instance();
+    application->installNativeEventFilter(this);
   }
 #endif
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 AutoType::~AutoType()
 {
 #ifdef _WIN32
   if (registered_)
   {
-    QCoreApplication::instance()->removeNativeEventFilter(this);
+    auto* application = QCoreApplication::instance();
+    application->removeNativeEventFilter(this);
     UnregisterHotKey(nullptr, epm::app::auto_type_hotkey_id);
   }
 #endif
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto AutoType::setWindow(QWindow* window) -> void
 {
   window_ = window;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto AutoType::available() const -> bool
 {
   return registered_;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto AutoType::targetTitle() const -> QString
 {
   return targetTitle_;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto AutoType::nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) -> bool
+auto AutoType::nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result)
+    -> bool
 {
   static_cast<void>(result);
 #ifdef _WIN32
@@ -165,11 +170,7 @@ auto AutoType::nativeEventFilter(const QByteArray& eventType, void* message, qin
     return false;
   }
   const auto* msg = static_cast<const MSG*>(message);
-  if (msg->message != WM_HOTKEY)
-  {
-    return false;
-  }
-  if (msg->wParam != epm::app::auto_type_hotkey_id)
+  if (msg->message != WM_HOTKEY || msg->wParam != epm::app::auto_type_hotkey_id)
   {
     return false;
   }
@@ -191,6 +192,7 @@ auto AutoType::nativeEventFilter(const QByteArray& eventType, void* message, qin
     const auto own = reinterpret_cast<HWND>(window_->winId());
     activate_own(own);
   }
+
   emit targetChanged();
   emit requested();
   return true;
@@ -201,14 +203,14 @@ auto AutoType::nativeEventFilter(const QByteArray& eventType, void* message, qin
 #endif
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto AutoType::candidates(const QString& search) const -> QVariantList
 {
   return session_.candidates(targetTitle_, search);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto AutoType::fill(int vaultIndex) -> bool
 {
@@ -220,4 +222,3 @@ auto AutoType::fill(int vaultIndex) -> bool
   return type_credentials(target_, credentials->first, credentials->second);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------

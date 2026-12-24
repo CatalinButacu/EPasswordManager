@@ -16,16 +16,21 @@
 #include <QVariant>
 #include <QWindow>
 
-// ---------------------------------------------------------------------------------------------------------------------
-
 namespace
 {
+  using epm::app::AutoType;
+  using epm::app::Session;
+  using epm::app::SyncClient;
+  using epm::app::UpdateChecker;
+
   class ActivityFilter : public QObject
   {
   public:
-    explicit ActivityFilter(epm::app::Session& session) : session_{session}
+    explicit ActivityFilter(Session& session) : session_{session}
     {
     }
+
+    // ---------------------------------------------------------------------------------------------
 
     auto eventFilter(QObject* watched, QEvent* event) -> bool override
     {
@@ -37,6 +42,7 @@ namespace
         case QEvent::Wheel:
           session_.touch();
           break;
+
         default:
           break;
       }
@@ -44,11 +50,47 @@ namespace
     }
 
   private:
-    epm::app::Session& session_;
+    Session& session_;
   };
-}
 
-// ---------------------------------------------------------------------------------------------------------------------
+  auto lockOnSuspend(Session& session, Qt::ApplicationState state) -> void
+  {
+    if (state == Qt::ApplicationSuspended)
+    {
+      session.lock();
+    }
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto syncOnActivation(SyncClient& sync, Qt::ApplicationState state) -> void
+  {
+    if (state == Qt::ApplicationActive)
+    {
+      sync.applicationActivated();
+    }
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto loadUi(QQmlApplicationEngine& engine, QGuiApplication& application, Session& session,
+              AutoType& autoType, UpdateChecker& updates) -> void
+  {
+    engine.setInitialProperties({{QStringLiteral("session"), QVariant::fromValue(&session)},
+                                 {QStringLiteral("autoType"), QVariant::fromValue(&autoType)},
+                                 {QStringLiteral("updates"), QVariant::fromValue(&updates)}});
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &application,
+                     []() -> void { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    engine.loadFromModule("Epm", "Main");
+
+    const auto roots = engine.rootObjects();
+    if (!roots.isEmpty())
+    {
+      autoType.setWindow(qobject_cast<QWindow*>(roots.first()));
+      updates.start();
+    }
+  }
+}
 
 auto main(int argc, char* argv[]) -> int
 {
@@ -59,53 +101,30 @@ auto main(int argc, char* argv[]) -> int
 
   QString vaultPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   vaultPath += QStringLiteral("/vault.epmv");
-  epm::app::Session session{vaultPath};
+  Session session{vaultPath};
 
   ActivityFilter activity{session};
   application.installEventFilter(&activity);
   QObject::connect(&application, &QGuiApplication::applicationStateChanged, &session,
                    [&session](Qt::ApplicationState state) -> void
-                   {
-                     if (state == Qt::ApplicationSuspended)
-                     {
-                       session.lock();
-                     }
-                   });
+                   { lockOnSuspend(session, state); });
 
-  epm::app::AutoType autoType{session};
+  AutoType autoType{session};
 
   QSettings settings;
   QNetworkAccessManager network;
-  epm::app::SyncClient sync{session, epm::app::SyncClient::networkTransport(network)};
+  SyncClient sync{session, SyncClient::networkTransport(network)};
   QObject::connect(&application, &QGuiApplication::applicationStateChanged, &sync,
                    [&sync](Qt::ApplicationState state) -> void
-                   {
-                     if (state == Qt::ApplicationActive)
-                     {
-                       sync.applicationActivated();
-                     }
-                   });
-  epm::app::UpdateChecker updates{settings, QStringLiteral(EPM_UPDATE_PUBLIC_KEY), QStringLiteral(EPM_APP_VERSION),
-                                  epm::app::UpdateChecker::networkFetch(network),
-                                  epm::app::UpdateChecker::networkDownload(network)};
-  QObject::connect(&updates, &epm::app::UpdateChecker::aboutToInstall, &session, &epm::app::Session::lock);
-  QObject::connect(&updates, &epm::app::UpdateChecker::quitRequested, &application, &QCoreApplication::quit);
+                   { syncOnActivation(sync, state); });
+
+  UpdateChecker updates{settings, QStringLiteral(EPM_UPDATE_PUBLIC_KEY),
+                        QStringLiteral(EPM_APP_VERSION), UpdateChecker::networkFetch(network),
+                        UpdateChecker::networkDownload(network)};
+  QObject::connect(&updates, &UpdateChecker::aboutToInstall, &session, &Session::lock);
+  QObject::connect(&updates, &UpdateChecker::quitRequested, &application, &QCoreApplication::quit);
 
   QQmlApplicationEngine engine;
-  engine.setInitialProperties({{QStringLiteral("session"), QVariant::fromValue(&session)},
-                               {QStringLiteral("autoType"), QVariant::fromValue(&autoType)},
-                               {QStringLiteral("updates"), QVariant::fromValue(&updates)}});
-  QObject::connect(
-      &engine, &QQmlApplicationEngine::objectCreationFailed, &application, []() -> void { QCoreApplication::exit(1); },
-      Qt::QueuedConnection);
-  engine.loadFromModule("Epm", "Main");
-  const auto roots = engine.rootObjects();
-  if (!roots.isEmpty())
-  {
-    autoType.setWindow(qobject_cast<QWindow*>(roots.first()));
-    updates.start();
-  }
+  loadUi(engine, application, session, autoType, updates);
   return QGuiApplication::exec();
 }
-
-// ---------------------------------------------------------------------------------------------------------------------

@@ -21,16 +21,21 @@ namespace epm::app
   class Session : public QObject
   {
     Q_OBJECT
-    Q_PROPERTY(bool unlocked READ unlocked NOTIFY unlockedChanged)
-    Q_PROPERTY(bool vaultExists READ vaultExists NOTIFY vaultExistsChanged)
-    Q_PROPERTY(bool backupExists READ backupExists NOTIFY vaultExistsChanged)
-    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
-    Q_PROPERTY(epm::app::EntryModel* entries READ entries CONSTANT)
+    Q_PROPERTY(bool unlocked READ unlocked NOTIFY unlockedChanged);
+    Q_PROPERTY(bool vaultExists READ vaultExists NOTIFY vaultExistsChanged);
+    Q_PROPERTY(bool backupExists READ backupExists NOTIFY vaultExistsChanged);
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged);
+    Q_PROPERTY(epm::app::EntryModel* entries READ entries CONSTANT);
 
   public:
-    explicit Session(QString vaultPath, std::uint32_t kdfPasses = 8, std::uint32_t kdfMemoryKib = 64 * 1024,
-                     int autoLockMs = 5 * 60 * 1000, QObject* parent = nullptr);
+    explicit Session(QString vaultPath, std::uint32_t kdfPasses = 8,
+                     std::uint32_t kdfMemoryKib = 64 * 1024, int autoLockMs = 5 * 60 * 1000,
+                     QObject* parent = nullptr);
     ~Session() override;
+    Session(const Session&) = delete;
+    Session(Session&&) = delete;
+    auto operator=(const Session&) -> Session& = delete;
+    auto operator=(Session&&) -> Session& = delete;
 
     [[nodiscard]] auto unlocked() const -> bool;
     [[nodiscard]] auto vaultExists() const -> bool;
@@ -46,8 +51,8 @@ namespace epm::app
     Q_INVOKABLE bool restoreBackup(const QString& password);
     Q_INVOKABLE void lock();
     Q_INVOKABLE QVariantMap entry(int row) const;
-    Q_INVOKABLE bool saveEntry(int row, const QString& title, const QString& username, const QString& url,
-                               const QString& password, const QString& notes);
+    Q_INVOKABLE bool saveEntry(int row, const QString& title, const QString& username,
+                               const QString& url, const QString& password, const QString& notes);
     Q_INVOKABLE bool removeEntry(int row);
     Q_INVOKABLE QString generatePassword() const;
     Q_INVOKABLE void setFilter(const QString& text);
@@ -57,7 +62,8 @@ namespace epm::app
     Q_INVOKABLE void touch();
     Q_INVOKABLE QVariantList candidates(const QString& windowTitle, const QString& search) const;
 
-    [[nodiscard]] auto credentials(int vaultIndex) const -> std::optional<std::pair<QString, QString>>;
+    [[nodiscard]] auto credentials(int vaultIndex) const
+        -> std::optional<std::pair<QString, QString>>;
 
   signals:
     void unlockedChanged();
@@ -79,9 +85,12 @@ namespace epm::app
     auto afterUnlock() -> void;
     auto refresh() -> void;
     [[nodiscard]] auto syncFingerprint() const -> QByteArray;
-    auto syncSnapshot(QByteArrayView remote, bool forceUpload) -> std::expected<SyncSnapshot, QString>;
-    auto protectSyncState(QByteArrayView bytes, bool decrypt) const -> std::expected<QByteArray, QString>;
-    auto installJoinedVault(QByteArrayView blob, const QString& password) -> std::optional<QByteArray>;
+    auto syncSnapshot(QByteArrayView remote, bool forceUpload)
+        -> std::expected<SyncSnapshot, QString>;
+    auto protectSyncState(QByteArrayView bytes, bool decrypt) const
+        -> std::expected<QByteArray, QString>;
+    auto installJoinedVault(QByteArrayView blob, const QString& password)
+        -> std::optional<QByteArray>;
     auto rollbackJoinedVault() -> bool;
 
     QString vaultPath_;

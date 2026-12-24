@@ -14,15 +14,19 @@
 
 using epm::app::Session;
 
-// ---------------------------------------------------------------------------------------------------------------------
-
 namespace
 {
   constexpr std::uint32_t fast_passes = 1;
   constexpr std::uint32_t fast_memory_kib = 8;
-}
 
-// ---------------------------------------------------------------------------------------------------------------------
+  const auto master_password = QStringLiteral("correct-horse-staple-7");
+
+  auto row_count(const Session& session) -> int
+  {
+    const auto* entries = session.entries();
+    return entries->rowCount();
+  }
+}
 
 TEST_CASE("create, add two entries, close, reopen")
 {
@@ -33,24 +37,27 @@ TEST_CASE("create, add two entries, close, reopen")
   {
     Session session{path, fast_passes, fast_memory_kib};
     CHECK_FALSE(session.vaultExists());
-    REQUIRE(session.create(QStringLiteral("correct-horse-staple-7"), QStringLiteral("correct-horse-staple-7")));
+    REQUIRE(session.create(master_password, master_password));
     CHECK(session.unlocked());
-    REQUIRE(session.saveEntry(-1, QStringLiteral("Bank"), QStringLiteral("me"), {}, QStringLiteral("pw1"), {}));
-    REQUIRE(session.saveEntry(-1, QStringLiteral("Mail"), {}, {}, QStringLiteral("pw2"), QStringLiteral("pin")));
-    CHECK(session.entries()->rowCount() == 2);
+
+    REQUIRE(session.saveEntry(-1, QStringLiteral("Bank"), QStringLiteral("me"), {},
+                              QStringLiteral("pw1"), {}));
+    REQUIRE(session.saveEntry(-1, QStringLiteral("Mail"), {}, {},
+                              QStringLiteral("pw2"), QStringLiteral("pin")));
+    CHECK(row_count(session) == 2);
   }
 
   Session again{path, fast_passes, fast_memory_kib};
   CHECK(again.vaultExists());
-  REQUIRE(again.open(QStringLiteral("correct-horse-staple-7")));
-  REQUIRE(again.entries()->rowCount() == 2);
+  REQUIRE(again.open(master_password));
+  REQUIRE(row_count(again) == 2);
 
   const QVariantMap bank = again.entry(0);
   CHECK(bank.value(QStringLiteral("title")) == QStringLiteral("Bank"));
   CHECK(bank.value(QStringLiteral("password")) == QStringLiteral("pw1"));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("wrong password shows an error and stays locked")
 {
@@ -59,16 +66,17 @@ TEST_CASE("wrong password shows an error and stays locked")
   const QString path = folder.filePath(QStringLiteral("vault.epmv"));
   {
     Session session{path, fast_passes, fast_memory_kib};
-    REQUIRE(session.create(QStringLiteral("correct-horse-staple-7"), QStringLiteral("correct-horse-staple-7")));
+    REQUIRE(session.create(master_password, master_password));
   }
 
   Session again{path, fast_passes, fast_memory_kib};
   CHECK_FALSE(again.open(QStringLiteral("wrong-pass")));
   CHECK_FALSE(again.unlocked());
-  CHECK_FALSE(again.error().isEmpty());
+  const auto error = again.error();
+  CHECK_FALSE(error.isEmpty());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("restore the previous version after the vault file is damaged")
 {
@@ -76,9 +84,9 @@ TEST_CASE("restore the previous version after the vault file is damaged")
   REQUIRE(folder.isValid());
   const QString name = QStringLiteral("vault.epmv");
   const QString path = folder.filePath(name);
-  const QString password = QStringLiteral("correct-horse-staple-7");
   Session session{path, fast_passes, fast_memory_kib};
-  REQUIRE(session.create(password, password));
+  REQUIRE(session.create(master_password, master_password));
+
   REQUIRE(session.saveEntry(-1, QStringLiteral("first"), {}, {}, QStringLiteral("pw1"), {}));
   REQUIRE(session.saveEntry(-1, QStringLiteral("second"), {}, {}, QStringLiteral("pw2"), {}));
   CHECK(session.backupExists());
@@ -89,45 +97,54 @@ TEST_CASE("restore the previous version after the vault file is damaged")
     REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     REQUIRE(file.write("garbage") == 7);
   }
-  CHECK_FALSE(session.open(password));
+  CHECK_FALSE(session.open(master_password));
   CHECK_FALSE(session.unlocked());
-  CHECK(session.backupInfo(QStringLiteral("wrong-pass")).isEmpty());
+  const auto wrong_password_info = session.backupInfo(QStringLiteral("wrong-pass"));
+  CHECK(wrong_password_info.isEmpty());
   CHECK(session.error() == QStringLiteral("The password does not open the backup."));
 
-  const QVariantMap info = session.backupInfo(password);
-  CHECK(info.value(QStringLiteral("entries")).toInt() == 1);
-  CHECK(QDateTime::fromString(info.value(QStringLiteral("saved")).toString(), QStringLiteral("yyyy-MM-dd HH:mm"))
-            .isValid());
-  CHECK(session.error().isEmpty());
-  REQUIRE(session.restoreBackup(password));
+  const QVariantMap info = session.backupInfo(master_password);
+  const auto count = info.value(QStringLiteral("entries"));
+  CHECK(count.toInt() == 1);
+  const auto saved = info.value(QStringLiteral("saved"));
+  const auto date = QDateTime::fromString(saved.toString(), QStringLiteral("yyyy-MM-dd HH:mm"));
+  CHECK(date.isValid());
+  const auto error = session.error();
+  CHECK(error.isEmpty());
+
+  REQUIRE(session.restoreBackup(master_password));
   CHECK(session.unlocked());
-  REQUIRE(session.entries()->rowCount() == 1);
-  CHECK(session.entry(0).value(QStringLiteral("title")) == QStringLiteral("first"));
-  CHECK_FALSE(QDir{folder.path()}.entryList({name + QStringLiteral(".replaced-*")}, QDir::Files).isEmpty());
+  REQUIRE(row_count(session) == 1);
+  const auto first = session.entry(0);
+  CHECK(first.value(QStringLiteral("title")) == QStringLiteral("first"));
+
+  const QDir vault_folder{folder.path()};
+  const auto replaced = vault_folder.entryList({name + QStringLiteral(".replaced-*")}, QDir::Files);
+  CHECK_FALSE(replaced.isEmpty());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("no backup")
 {
   QTemporaryDir folder;
   REQUIRE(folder.isValid());
-  const QString password = QStringLiteral("correct-horse-staple-7");
   Session session{folder.filePath(QStringLiteral("vault.epmv")), fast_passes, fast_memory_kib};
-  REQUIRE(session.create(password, password));
+  REQUIRE(session.create(master_password, master_password));
   CHECK_FALSE(session.backupExists());
-  CHECK(session.backupInfo(password).isEmpty());
+  const auto info = session.backupInfo(master_password);
+  CHECK(info.isEmpty());
   CHECK(session.error() == QStringLiteral("There is no backup."));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("edit, delete, search and generate")
 {
   QTemporaryDir folder;
   REQUIRE(folder.isValid());
   Session session{folder.filePath(QStringLiteral("vault.epmv")), fast_passes, fast_memory_kib};
-  REQUIRE(session.create(QStringLiteral("correct-horse-staple-7"), QStringLiteral("correct-horse-staple-7")));
+  REQUIRE(session.create(master_password, master_password));
   REQUIRE(session.saveEntry(-1, QStringLiteral("Bank"), {}, {}, QStringLiteral("pw1"), {}));
   REQUIRE(session.saveEntry(-1, QStringLiteral("Mail"), {}, {}, QStringLiteral("pw2"), {}));
 
@@ -136,10 +153,10 @@ TEST_CASE("edit, delete, search and generate")
   CHECK(edited.value(QStringLiteral("title")) == QStringLiteral("My Bank"));
 
   session.setFilter(QStringLiteral("mail"));
-  CHECK(session.entries()->rowCount() == 1);
+  CHECK(row_count(session) == 1);
   session.setFilter({});
   REQUIRE(session.removeEntry(0));
-  CHECK(session.entries()->rowCount() == 1);
+  CHECK(row_count(session) == 1);
 
   const QString generated = session.generatePassword();
   CHECK(generated.size() == 20);
@@ -148,10 +165,10 @@ TEST_CASE("edit, delete, search and generate")
   CHECK(session.error() == QStringLiteral("Use at least 12 characters."));
   session.lock();
   CHECK_FALSE(session.unlocked());
-  CHECK(session.entries()->rowCount() == 0);
+  CHECK(row_count(session) == 0);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("create rejects a common master password")
 {
@@ -164,7 +181,7 @@ TEST_CASE("create rejects a common master password")
   CHECK_FALSE(session.vaultExists());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("master hint and passphrase suggestion")
 {
@@ -172,44 +189,51 @@ TEST_CASE("master hint and passphrase suggestion")
   REQUIRE(folder.isValid());
   Session session{folder.filePath(QStringLiteral("vault.epmv")), fast_passes, fast_memory_kib};
 
-  CHECK(session.masterHint(QStringLiteral("")).isEmpty());
+  const auto empty_hint = session.masterHint(QStringLiteral(""));
+  CHECK(empty_hint.isEmpty());
   CHECK(session.masterHint(QStringLiteral("Password123!")) ==
         QStringLiteral("This password is too common. Choose another one."));
-  CHECK(session.masterHint(QStringLiteral("correct-horse-staple-7")).isEmpty());
+  const auto master_hint = session.masterHint(master_password);
+  CHECK(master_hint.isEmpty());
+
   const QString phrase = session.suggestPassphrase();
   REQUIRE_FALSE(phrase.isEmpty());
-  CHECK(session.masterHint(phrase).isEmpty());
+  const auto phrase_hint = session.masterHint(phrase);
+  CHECK(phrase_hint.isEmpty());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("report lists weak and reused passwords")
 {
   QTemporaryDir folder;
   REQUIRE(folder.isValid());
   Session session{folder.filePath(QStringLiteral("vault.epmv")), fast_passes, fast_memory_kib};
-  REQUIRE(session.create(QStringLiteral("correct-horse-staple-7"), QStringLiteral("correct-horse-staple-7")));
+  REQUIRE(session.create(master_password, master_password));
   REQUIRE(session.saveEntry(-1, QStringLiteral("Bank"), {}, {}, QStringLiteral("same"), {}));
   REQUIRE(session.saveEntry(-1, QStringLiteral("Mail"), {}, {}, QStringLiteral("same"), {}));
 
   const QVariantList findings = session.report();
   CHECK(findings.size() == 4);
-  const QVariantMap first = findings.at(0).toMap();
+  const auto finding = findings.at(0);
+  const QVariantMap first = finding.toMap();
   CHECK(first.value(QStringLiteral("title")) == QStringLiteral("Bank"));
   CHECK(first.value(QStringLiteral("issue")) == QStringLiteral("weak"));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("vault locks itself after the idle time")
 {
   int argc = 0;
   QCoreApplication application{argc, nullptr};
+
   QTemporaryDir folder;
   REQUIRE(folder.isValid());
   constexpr int auto_lock_ms = 50;
-  Session session{folder.filePath(QStringLiteral("vault.epmv")), fast_passes, fast_memory_kib, auto_lock_ms};
-  REQUIRE(session.create(QStringLiteral("correct-horse-staple-7"), QStringLiteral("correct-horse-staple-7")));
+  const auto path = folder.filePath(QStringLiteral("vault.epmv"));
+  Session session{path, fast_passes, fast_memory_kib, auto_lock_ms};
+  REQUIRE(session.create(master_password, master_password));
   REQUIRE(session.unlocked());
 
   QElapsedTimer clock;
@@ -223,7 +247,5 @@ TEST_CASE("vault locks itself after the idle time")
     }
   }
   CHECK_FALSE(session.unlocked());
-  CHECK(session.entries()->rowCount() == 0);
+  CHECK(row_count(session) == 0);
 }
-
-// ---------------------------------------------------------------------------------------------------------------------

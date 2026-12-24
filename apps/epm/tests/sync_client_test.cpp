@@ -24,7 +24,7 @@ import epm.sync;
 using epm::app::Session;
 using epm::app::SyncClient;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -34,8 +34,77 @@ namespace
   const QString invite = QStringLiteral("AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AA");
   const QUrl origin{QStringLiteral("https://sync.invalid")};
 
+  auto rowCount(const Session& vault) -> int
+  {
+    const auto* entries = vault.entries();
+    return entries->rowCount();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto entryTitle(const Session& vault, int row) -> QVariant
+  {
+    const auto entry = vault.entry(row);
+    return entry.value(QStringLiteral("title"));
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto noError(const SyncClient& client) -> bool
+  {
+    const auto error = client.error();
+    return error.isEmpty();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto requestTime(const SyncClient::Request& request) -> qint64
+  {
+    const auto time = request.headers.value("x-epm-time");
+    return time.toLongLong();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto base32Digit(const QByteArray& alphabet, char ch) -> unsigned int
+  {
+    const auto digit = alphabet.indexOf(ch);
+    REQUIRE(digit >= 0);
+    return static_cast<unsigned int>(digit);
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto decodeSecret(const QJsonValue& value) -> sync::TotpSecret
+  {
+    const auto text = value.toString();
+    const auto encoded = text.toLatin1();
+    REQUIRE(encoded.size() == 32);
+    const QByteArray alphabet{"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"};
+    sync::TotpSecret secret{};
+    unsigned int buffer = 0;
+    qsizetype index = 0;
+    int bits = 0;
+
+    for (const auto ch : encoded)
+    {
+      buffer = (buffer << 5) | base32Digit(alphabet, ch);
+      bits += 5;
+
+      if (bits >= 8)
+      {
+        bits -= 8;
+        const auto byte = static_cast<std::byte>((buffer >> bits) & 255u);
+        secret.at(static_cast<std::size_t>(index++)) = byte;
+      }
+    }
+    return secret;
+  }
+
   struct Fixture
   {
+    using MfaSetup = std::pair<sync::TotpSecret, QString>;
+
     int argc = 1;
     char name[5] = "test";
     char* argv[2] = {name, nullptr};
@@ -75,14 +144,23 @@ namespace
       store.add_invite(crypto::to_hex(crypto::sha256(std::as_bytes(std::span{code}))));
     }
 
+    // ---------------------------------------------------------------------------------------------
+
+    auto queueCall(const QUrl& url, SyncClient::Request request, SyncClient::Reply reply) -> void
+    {
+      REQUIRE(url == origin);
+      calls.push_back({std::move(request), std::move(reply)});
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
     auto transport() -> SyncClient::Transport
     {
       return [this](const QUrl& url, SyncClient::Request request, SyncClient::Reply reply) -> void
-      {
-        REQUIRE(url == origin);
-        calls.push_back({std::move(request), std::move(reply)});
-      };
+      { queueCall(url, std::move(request), std::move(reply)); };
     }
+
+    // ---------------------------------------------------------------------------------------------
 
     auto next() -> Call
     {
@@ -96,6 +174,8 @@ namespace
       return call;
     }
 
+    // ---------------------------------------------------------------------------------------------
+
     auto respond(Call call) -> int
     {
       sync::HttpRequest request{call.request.method.toStdString(),
@@ -103,10 +183,14 @@ namespace
                                 {},
                                 call.request.body.toStdString(),
                                 now + skew};
+
       for (auto it = call.request.headers.cbegin(); it != call.request.headers.cend(); ++it)
       {
-        request.headers.emplace(it.key().toStdString(), it.value().toStdString());
+        const auto& key = it.key();
+        const auto& value = it.value();
+        request.headers.emplace(key.toStdString(), value.toStdString());
       }
+
       auto response = sync::handle(request, store);
       SyncClient::Response reply{response.status, {}, QByteArray::fromStdString(response.body)};
       for (const auto& [key, value] : response.headers)
@@ -116,6 +200,8 @@ namespace
       call.reply(std::move(reply));
       return response.status;
     }
+
+    // ---------------------------------------------------------------------------------------------
 
     auto drain() -> void
     {
@@ -130,6 +216,8 @@ namespace
       REQUIRE(calls.empty());
     }
 
+    // ---------------------------------------------------------------------------------------------
+
     auto run(auto action) -> SyncClient::Result
     {
       std::optional<SyncClient::Result> result;
@@ -140,55 +228,52 @@ namespace
       return std::move(*result);
     }
 
-    auto setup(Device& device) -> std::pair<sync::TotpSecret, QString>
+    // ---------------------------------------------------------------------------------------------
+
+    auto setup(Device& device) -> MfaSetup
     {
       REQUIRE(device.vault.create(password, password));
-      REQUIRE(device.vault.saveEntry(-1, QStringLiteral("Initial"), {}, {}, QStringLiteral("secret"), {}));
-      const auto created = run([&](auto done) -> void { device.client.createAccount(invite, std::move(done)); });
+      REQUIRE(device.vault.saveEntry(-1, QStringLiteral("Initial"), {}, {},
+                                     QStringLiteral("secret"), {}));
+      const auto created = run([&device](auto done) -> void
+      { device.client.createAccount(invite, std::move(done)); });
       REQUIRE(created.status == 201);
       REQUIRE(created.error.isEmpty());
       REQUIRE(device.client.configured());
+
       const auto begun = run([&](auto done) -> void { device.client.beginMfa(std::move(done)); });
       REQUIRE(begun.status == 201);
-      const auto encoded = begun.data[QStringLiteral("secret")].toString().toLatin1();
-      REQUIRE(encoded.size() == 32);
-      const QByteArray alphabet{"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"};
-      sync::TotpSecret secret{};
-      unsigned int buffer = 0;
-      qsizetype index = 0;
-      int bits = 0;
-      for (const auto ch : encoded)
-      {
-        const auto digit = alphabet.indexOf(ch);
-        REQUIRE(digit >= 0);
-        buffer = (buffer << 5) | static_cast<unsigned int>(digit);
-        bits += 5;
-        if (bits >= 8)
-        {
-          bits -= 8;
-          secret.at(static_cast<std::size_t>(index++)) = static_cast<std::byte>((buffer >> bits) & 255u);
-        }
-      }
-      const auto confirmed = run([&](auto done) -> void { device.client.confirmMfa(totp(secret), std::move(done)); });
+      const auto secret = decodeSecret(begun.data[QStringLiteral("secret")]);
+      const auto confirmed = run([&](auto done) -> void
+      { device.client.confirmMfa(totp(secret), std::move(done)); });
       REQUIRE(confirmed.status == 200);
       const auto recovery = confirmed.data[QStringLiteral("recovery")].toString();
+
       REQUIRE_FALSE(recovery.isEmpty());
-      REQUIRE(device.client.error().isEmpty());
+      REQUIRE(noError(device.client));
       now += 60;
       return {secret, recovery};
     }
 
+    // ---------------------------------------------------------------------------------------------
+
     auto totp(const sync::TotpSecret& secret) const -> QString
     {
-      return QString::fromStdString(sync::totp_code(secret, static_cast<std::uint64_t>(now / sync::totp_step_seconds)));
+      const auto step = static_cast<std::uint64_t>(now / sync::totp_step_seconds);
+      return QString::fromStdString(sync::totp_code(secret, step));
     }
+
+    // ---------------------------------------------------------------------------------------------
 
     auto pair(Device& first, Device& second, SyncClient::Factor factor, const QString& code) -> void
     {
-      const auto pairing = run([&](auto done) -> void { first.client.pairingCode(std::move(done)); });
+      const auto pairing = run([&first](auto done) -> void
+      { first.client.pairingCode(std::move(done)); });
       REQUIRE(pairing.status == 201);
       const auto text = pairing.data[QStringLiteral("code")].toString();
-      const auto joined = run([&](auto done) -> void { second.client.join(text, factor, code, std::move(done)); });
+      const auto joined = run([&](auto done) -> void
+      { second.client.join(text, factor, code, std::move(done)); });
+
       REQUIRE(joined.status == 200);
       REQUIRE(joined.error.isEmpty());
       REQUIRE(second.client.joinReady());
@@ -196,7 +281,7 @@ namespace
     }
   };
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto read(const QString& path) -> QByteArray
   {
@@ -206,7 +291,7 @@ namespace
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync first device persists encrypted identity and resumes after unlock")
 {
@@ -217,16 +302,21 @@ TEST_CASE("sync first device persists encrypted identity and resumes after unloc
     f.setup(first);
     const auto list = f.run([&](auto done) -> void { first.client.listDevices(std::move(done)); });
     REQUIRE(list.status == 200);
-    REQUIRE(list.data.toArray().size() == 1);
-    const auto id = list.data[0][QStringLiteral("device")].toString().toLatin1();
+    const auto devices = list.data.toArray();
+    REQUIRE(devices.size() == 1);
+
+    const auto device = list.data[0][QStringLiteral("device")].toString();
+    const auto id = device.toLatin1();
+
     const auto state = read(first.path + QStringLiteral(".sync"));
     CHECK_FALSE(state.contains(id));
     CHECK_FALSE(state.contains("EPS1"));
     CHECK_FALSE(state.contains("Initial"));
+
     first.client.syncNow();
     auto call = f.next();
     CHECK(call.request.path == "/v1/vault/since/1");
-    const auto requestTime = call.request.headers.value("x-epm-time").toLongLong();
+    const auto time = requestTime(call.request);
     CHECK(f.respond(std::move(call)) == 204);
     f.drain();
 
@@ -234,9 +324,10 @@ TEST_CASE("sync first device persists encrypted identity and resumes after unloc
     REQUIRE(reopened.vault.open(password));
     call = f.next();
     CHECK(call.request.path == "/v1/vault/since/1");
-    CHECK(call.request.headers.value("x-epm-time").toLongLong() == requestTime + 1);
+    CHECK(requestTime(call.request) == time + 1);
     CHECK(f.respond(std::move(call)) == 204);
     f.drain();
+
     REQUIRE(reopened.client.turnOff());
     CHECK_FALSE(reopened.client.configured());
     CHECK_FALSE(QFileInfo::exists(reopened.path + QStringLiteral(".sync")));
@@ -244,7 +335,7 @@ TEST_CASE("sync first device persists encrypted identity and resumes after unloc
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync pairing stays in memory until the master password opens the download")
 {
@@ -253,18 +344,20 @@ TEST_CASE("sync pairing stays in memory until the master password opens the down
   Fixture::Device second{f, QStringLiteral("b")};
   const auto [secret, recovery] = f.setup(first);
   f.pair(first, second, SyncClient::Factor::Recovery, recovery);
+
   CHECK_FALSE(second.client.unlockJoinedVault(QStringLiteral("wrong")));
   CHECK_FALSE(second.vault.unlocked());
   CHECK_FALSE(second.vault.vaultExists());
   CHECK_FALSE(QFileInfo::exists(second.path + QStringLiteral(".sync")));
   REQUIRE(second.client.unlockJoinedVault(password));
-  REQUIRE(second.vault.entries()->rowCount() == 1);
-  CHECK(second.vault.entry(0).value(QStringLiteral("title")) == QStringLiteral("Initial"));
+  REQUIRE(rowCount(second.vault) == 1);
+
+  CHECK(entryTitle(second.vault, 0) == QStringLiteral("Initial"));
   CHECK(QFileInfo::exists(second.path + QStringLiteral(".sync")));
   f.drain();
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync can retry joining when saving the encrypted identity fails")
 {
@@ -277,7 +370,7 @@ TEST_CASE("sync can retry joining when saving the encrypted identity fails")
   REQUIRE(QDir{}.mkdir(syncPath));
 
   CHECK_FALSE(second.client.unlockJoinedVault(password));
-  CHECK_FALSE(second.client.error().isEmpty());
+  CHECK_FALSE(noError(second.client));
   CHECK_FALSE(second.vault.unlocked());
   CHECK_FALSE(second.vault.vaultExists());
   CHECK(second.client.pendingJoin());
@@ -286,14 +379,14 @@ TEST_CASE("sync can retry joining when saving the encrypted identity fails")
   REQUIRE(QDir{}.rmdir(syncPath));
   REQUIRE(second.client.unlockJoinedVault(password));
   CHECK(second.vault.unlocked());
-  CHECK(QFileInfo(syncPath).isFile());
+  CHECK(QFileInfo{syncPath}.isFile());
   CHECK_FALSE(second.client.pendingJoin());
   CHECK_FALSE(second.client.joinReady());
   f.drain();
-  CHECK(second.client.error().isEmpty());
+  CHECK(noError(second.client));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync merges the server vault after restoring a local backup at the same revision")
 {
@@ -304,12 +397,13 @@ TEST_CASE("sync merges the server vault after restoring a local backup at the sa
   const auto title = QStringLiteral("Added after backup");
   REQUIRE(first.vault.saveEntry(-1, title, {}, {}, {}, {}));
   f.drain();
-  REQUIRE(first.client.error().isEmpty());
+
+  REQUIRE(noError(first.client));
   REQUIRE(first.vault.backupExists());
   first.vault.lock();
   REQUIRE(first.vault.restoreBackup(password));
   REQUIRE(first.vault.unlocked());
-  REQUIRE(first.vault.entries()->rowCount() == 1);
+  REQUIRE(rowCount(first.vault) == 1);
 
   auto since = f.next();
   CHECK(since.request.path == "/v1/vault/since/2");
@@ -318,22 +412,23 @@ TEST_CASE("sync merges the server vault after restoring a local backup at the sa
   CHECK(full.request.method == "GET");
   CHECK(full.request.path == "/v1/vault");
   REQUIRE(f.respond(std::move(full)) == 200);
+
   auto put = f.next();
   CHECK(put.request.method == "PUT");
   REQUIRE(f.respond(std::move(put)) == 200);
   f.drain();
-  REQUIRE(first.client.error().isEmpty());
-  REQUIRE(first.vault.entries()->rowCount() == 2);
-  CHECK(first.vault.entry(1).value(QStringLiteral("title")) == title);
+  REQUIRE(noError(first.client));
+  REQUIRE(rowCount(first.vault) == 2);
+  CHECK(entryTitle(first.vault, 1) == title);
 
   f.pair(first, second, SyncClient::Factor::Totp, f.totp(secret));
   REQUIRE(second.client.unlockJoinedVault(password));
-  REQUIRE(second.vault.entries()->rowCount() == 2);
-  CHECK(second.vault.entry(1).value(QStringLiteral("title")) == title);
+  REQUIRE(rowCount(second.vault) == 2);
+  CHECK(entryTitle(second.vault, 1) == title);
   f.drain();
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync on activation waits five minutes unless a local edit still needs uploading")
 {
@@ -360,21 +455,22 @@ TEST_CASE("sync on activation waits five minutes unless a local edit still needs
   REQUIRE(failedPut.request.method == "PUT");
   failedPut.reply({});
   f.drain();
-  CHECK_FALSE(first.client.error().isEmpty());
+  CHECK_FALSE(noError(first.client));
 
   first.client.applicationActivated();
   auto retry = f.next();
   CHECK(retry.request.path == "/v1/vault/since/1");
   REQUIRE(f.respond(std::move(retry)) == 204);
   f.drain();
-  REQUIRE(first.client.error().isEmpty());
+  REQUIRE(noError(first.client));
+
   first.client.applicationActivated();
   QCoreApplication::processEvents();
   CHECK(f.calls.empty());
   CHECK_FALSE(first.client.busy());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync retries conflicts and preserves edits made during a download and upload")
 {
@@ -385,12 +481,14 @@ TEST_CASE("sync retries conflicts and preserves edits made during a download and
   f.pair(first, second, SyncClient::Factor::Totp, f.totp(secret));
   REQUIRE(second.client.unlockJoinedVault(password));
   f.drain();
+
   REQUIRE(first.vault.saveEntry(-1, QStringLiteral("First edit"), {}, {}, {}, {}));
   auto get = f.next();
   CHECK(f.respond(std::move(get)) == 204);
   auto full = f.next();
   REQUIRE(full.request.path == "/v1/vault");
   CHECK(f.respond(std::move(full)) == 200);
+
   auto firstPut = f.next();
   REQUIRE(firstPut.request.method == "PUT");
 
@@ -402,10 +500,12 @@ TEST_CASE("sync retries conflicts and preserves edits made during a download and
   full = f.next();
   REQUIRE(full.request.path == "/v1/vault");
   CHECK(f.respond(std::move(full)) == 200);
+
   auto secondPut = f.next();
   REQUIRE(secondPut.request.method == "PUT");
   CHECK(f.respond(std::move(secondPut)) == 200);
   CHECK(f.respond(std::move(firstPut)) == 409);
+
   auto retry = f.next();
   if (retry.request.headers.value("x-epm-device") == secondId)
   {
@@ -414,6 +514,7 @@ TEST_CASE("sync retries conflicts and preserves edits made during a download and
   }
   CHECK(retry.request.path == "/v1/vault/since/1");
   CHECK(f.respond(std::move(retry)) == 200);
+
   auto mergedPut = f.next();
   if (mergedPut.request.headers.value("x-epm-device") == secondId)
   {
@@ -421,19 +522,21 @@ TEST_CASE("sync retries conflicts and preserves edits made during a download and
     CHECK(f.respond(std::move(mergedPut)) == 204);
     mergedPut = f.next();
   }
+
   REQUIRE(mergedPut.request.method == "PUT");
   REQUIRE(first.vault.saveEntry(-1, QStringLiteral("First while uploading"), {}, {}, {}, {}));
   CHECK(f.respond(std::move(mergedPut)) == 200);
   f.drain();
-  CHECK(first.client.error().isEmpty());
+  CHECK(noError(first.client));
+
   const auto synced = f.run([&](auto done) -> void { second.client.syncNow(std::move(done)); });
   REQUIRE(synced.error.isEmpty());
-  CHECK(first.vault.entries()->rowCount() == 5);
-  CHECK(second.vault.entries()->rowCount() == 5);
+  CHECK(rowCount(first.vault) == 5);
+  CHECK(rowCount(second.vault) == 5);
   CHECK(second.vault.backupExists());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync rejects a bad remote vault, clock skew, and replies after lock")
 {
@@ -444,14 +547,16 @@ TEST_CASE("sync rejects a bad remote vault, clock skew, and replies after lock")
   f.pair(first, second, SyncClient::Factor::Totp, f.totp(secret));
   REQUIRE(second.client.unlockJoinedVault(password));
   f.drain();
+
   const auto before = read(first.path);
   const auto backup = QFileInfo::exists(first.path + QStringLiteral(".bak"));
 
   first.client.syncNow();
   auto call = f.next();
-  call.reply({200, {{"x-epm-server-time", QByteArray::number(f.now)}}, R"({"revision":2,"blob":"YmFk"})"});
+  call.reply({200, {{"x-epm-server-time", QByteArray::number(f.now)}},
+              R"({"revision":2,"blob":"YmFk"})"});
   f.drain();
-  CHECK_FALSE(first.client.error().isEmpty());
+  CHECK_FALSE(noError(first.client));
   CHECK(read(first.path) == before);
 
   f.skew = 301;
@@ -468,13 +573,14 @@ TEST_CASE("sync rejects a bad remote vault, clock skew, and replies after lock")
   const auto state = read(first.path + QStringLiteral(".sync"));
   CHECK(f.respond(std::move(call)) == 200);
   f.drain();
+
   CHECK_FALSE(first.client.busy());
   CHECK(read(first.path) == before);
   CHECK(read(first.path + QStringLiteral(".sync")) == state);
   CHECK(QFileInfo::exists(first.path + QStringLiteral(".bak")) == backup);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync removed devices and deleted accounts cannot change a local vault")
 {
@@ -486,15 +592,20 @@ TEST_CASE("sync removed devices and deleted accounts cannot change a local vault
   REQUIRE(second.client.unlockJoinedVault(password));
   f.drain();
 
-  const auto secondList = f.run([&](auto done) -> void { second.client.listDevices(std::move(done)); });
-  REQUIRE(secondList.data.toArray().size() == 2);
+  const auto secondList = f.run([&second](auto done) -> void
+  { second.client.listDevices(std::move(done)); });
+  const auto devices = secondList.data.toArray();
+  REQUIRE(devices.size() == 2);
+
   second.client.syncNow();
   auto call = f.next();
   const auto id = QString::fromLatin1(call.request.headers.value("x-epm-device"));
   CHECK(f.respond(std::move(call)) == 204);
   f.drain();
-  const auto removed = f.run([&](auto done) -> void { first.client.removeDevice(id, std::move(done)); });
+  const auto removed = f.run([&](auto done) -> void
+  { first.client.removeDevice(id, std::move(done)); });
   REQUIRE(removed.status == 204);
+
   const auto secondBefore = read(second.path);
   const auto revoked = f.run([&](auto done) -> void { second.client.syncNow(std::move(done)); });
   CHECK(revoked.status == 401);
@@ -502,11 +613,12 @@ TEST_CASE("sync removed devices and deleted accounts cannot change a local vault
   CHECK(read(second.path) == secondBefore);
 
   const auto firstBefore = read(first.path);
-  const auto deleted = f.run([&](auto done) -> void { first.client.deleteAccount(std::move(done)); });
+  const auto deleted = f.run([&first](auto done) -> void
+  { first.client.deleteAccount(std::move(done)); });
   CHECK(deleted.status == 204);
   CHECK_FALSE(first.client.configured());
   CHECK(read(first.path) == firstBefore);
   CHECK_FALSE(QFileInfo::exists(first.path + QStringLiteral(".sync")));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

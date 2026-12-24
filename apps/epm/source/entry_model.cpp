@@ -5,8 +5,6 @@
 using epm::app::EntryModel;
 using epm::app::EntryRow;
 
-// ---------------------------------------------------------------------------------------------------------------------
-
 auto EntryModel::rowCount(const QModelIndex& parent) const -> int
 {
   if (parent.isValid())
@@ -16,7 +14,7 @@ auto EntryModel::rowCount(const QModelIndex& parent) const -> int
   return static_cast<int>(rows_.size());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto EntryModel::data(const QModelIndex& index, int role) const -> QVariant
 {
@@ -34,19 +32,20 @@ auto EntryModel::data(const QModelIndex& index, int role) const -> QVariant
       return row.username;
     case UrlRole:
       return row.url;
+
     default:
       return {};
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto EntryModel::roleNames() const -> QHash<int, QByteArray>
 {
   return {{TitleRole, "title"}, {UsernameRole, "username"}, {UrlRole, "url"}};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto EntryModel::reset(QList<EntryRow> rows) -> void
 {
@@ -55,7 +54,7 @@ auto EntryModel::reset(QList<EntryRow> rows) -> void
   endResetModel();
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto EntryModel::vaultIndex(int row) const -> int
 {
@@ -70,4 +69,3 @@ auto EntryModel::vaultIndex(int row) const -> int
   return rows_.at(row).index;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------

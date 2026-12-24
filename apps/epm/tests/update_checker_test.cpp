@@ -21,7 +21,7 @@ import epm.crypto;
 
 using epm::app::UpdateChecker;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -42,28 +42,107 @@ namespace
     }
   };
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   template <std::size_t Size>
   auto toByteArray(const std::array<std::byte, Size>& bytes) -> QByteArray
   {
-    return QByteArray{reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())};
+    return {reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(Size)};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  auto publicKeyHex(const std::array<std::byte, 32>& key) -> QString
+  {
+    const auto bytes = toByteArray(key);
+    return QString::fromLatin1(bytes.toHex());
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto bytesOf(const QByteArray& manifest) -> std::span<const std::byte>
+  {
+    const auto size = static_cast<std::size_t>(manifest.size());
+    return std::as_bytes(std::span{manifest.constData(), size});
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
 #ifdef Q_OS_WIN
   auto writeFile(const QString& path, const QByteArray& content) -> void
   {
     QFile file{path};
     REQUIRE(file.open(QIODevice::WriteOnly));
-    REQUIRE(file.write(content) == content.size());
+    const auto size = content.size();
+    REQUIRE(file.write(content) == size);
     REQUIRE(file.flush());
   }
+
+  struct InstallProbe
+  {
+    const QDir& directory;
+    const QByteArray& payload;
+    const QByteArray& content;
+    bool launchWorks;
+    bool changeBeforeLaunch;
+    UpdateChecker::Done pending;
+    QString target;
+    int downloads = 0;
+    int launches = 0;
+    int locks = 0;
+    int quits = 0;
+
+    auto download(const QUrl& url, qint64 size, const QString& path,
+                  const UpdateChecker::Progress& progress, UpdateChecker::Done done) -> void
+    {
+      ++downloads;
+      const auto remoteName = url.fileName();
+      CHECK(remoteName == QStringLiteral("remote-name.exe"));
+      CHECK(size == payload.size());
+
+      const QFileInfo file{path};
+      const auto updateFolder = directory.absolutePath();
+      CHECK(file.absolutePath() == updateFolder);
+      CHECK(file.fileName() != remoteName);
+      CHECK(file.suffix() == QStringLiteral("exe"));
+
+      target = path;
+      writeFile(path, content);
+      progress(0.5);
+      pending = std::move(done);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    auto launch(const QString& path, const QStringList& arguments) -> bool
+    {
+      ++launches;
+      CHECK(locks == 1);
+      CHECK(path == target);
+      const QStringList expected{QStringLiteral("/VERYSILENT"),
+                                 QStringLiteral("/SUPPRESSMSGBOXES"),
+                                 QStringLiteral("/NORESTART"),
+                                 QStringLiteral("/CLOSEAPPLICATIONS")};
+      CHECK(arguments == expected);
+
+      return launchWorks;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    auto lockVault() -> void
+    {
+      ++locks;
+      if (changeBeforeLaunch)
+      {
+        writeFile(target, QByteArray{payload.size(), 'X'});
+      }
+    }
+  };
 #endif
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("update checks require a public key and consent")
 {
@@ -73,7 +152,7 @@ TEST_CASE("update checks require a public key and consent")
   FakeFetch fake;
   const auto keys = epm::crypto::make_sign_keys();
   REQUIRE(keys.has_value());
-  const QString key = QString::fromLatin1(toByteArray(keys->public_key).toHex());
+  const auto key = publicKeyHex(keys->public_key);
   const QString version = QStringLiteral("0.1.0");
 
   SECTION("no key disables checks even with consent")
@@ -85,6 +164,8 @@ TEST_CASE("update checks require a public key and consent")
     CHECK(fake.urls.isEmpty());
   }
 
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("invalid key or current version is unavailable")
   {
     UpdateChecker badKey{settings, key.first(63) + QStringLiteral("!"), version, fake.fetch()};
@@ -92,6 +173,8 @@ TEST_CASE("update checks require a public key and consent")
     CHECK_FALSE(badKey.available());
     CHECK_FALSE(badVersion.available());
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("consent is stored and only opting in fetches")
   {
@@ -105,20 +188,24 @@ TEST_CASE("update checks require a public key and consent")
     updates.setEnabled(false);
     CHECK(updates.asked());
     CHECK_FALSE(updates.enabled());
-    CHECK(settings.value(QStringLiteral("updates/asked")).toBool());
+    const auto asked = settings.value(QStringLiteral("updates/asked"));
+    CHECK(asked.toBool());
     CHECK(settings.contains(QStringLiteral("updates/enabled")));
-    CHECK_FALSE(settings.value(QStringLiteral("updates/enabled")).toBool());
+    const auto disabled = settings.value(QStringLiteral("updates/enabled"));
+    CHECK_FALSE(disabled.toBool());
+
     updates.checkNow();
     CHECK(fake.urls.isEmpty());
 
     updates.setEnabled(true);
     CHECK(updates.enabled());
-    CHECK(settings.value(QStringLiteral("updates/enabled")).toBool());
+    const auto enabled = settings.value(QStringLiteral("updates/enabled"));
+    CHECK(enabled.toBool());
     CHECK(fake.urls.size() == 1);
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("an update reply after destruction is ignored")
 {
@@ -127,17 +214,19 @@ TEST_CASE("an update reply after destruction is ignored")
   QSettings settings{folder.filePath(QStringLiteral("updates.ini")), QSettings::IniFormat};
   const auto keys = epm::crypto::make_sign_keys();
   REQUIRE(keys.has_value());
-  const QString key = QString::fromLatin1(toByteArray(keys->public_key).toHex());
+  const auto key = publicKeyHex(keys->public_key);
   UpdateChecker::Reply pending;
   QList<QUrl> urls;
 
   {
-    UpdateChecker updates{settings, key, QStringLiteral("0.1.0"),
-                          [&pending, &urls](const QUrl& url, qint64, UpdateChecker::Reply reply) -> void
-                          {
-                            urls.append(url);
-                            pending = std::move(reply);
-                          }};
+    const auto holdReply = [&pending, &urls](const QUrl& url, qint64,
+                                             UpdateChecker::Reply reply) -> void
+    {
+      urls.append(url);
+      pending = std::move(reply);
+    };
+    UpdateChecker updates{settings, key, QStringLiteral("0.1.0"), holdReply};
+
     updates.setEnabled(true);
     REQUIRE(urls.size() == 1);
     REQUIRE(static_cast<bool>(pending));
@@ -148,7 +237,7 @@ TEST_CASE("an update reply after destruction is ignored")
   CHECK(urls.size() == 1);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("updates require a newer signed manifest")
 {
@@ -158,18 +247,22 @@ TEST_CASE("updates require a newer signed manifest")
   FakeFetch fake;
   const auto keys = epm::crypto::make_sign_keys();
   REQUIRE(keys.has_value());
-  const QString key = QString::fromLatin1(toByteArray(keys->public_key).toHex());
+  const auto key = publicKeyHex(keys->public_key);
+
   const QByteArray manifest{"product=EPasswordManager\n"
                             "version=0.2.0\n"
                             "windows-url=https://example.com/update.exe\n"
-                            "windows-sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+                            "windows-sha256=0123456789abcdef0123456789abcdef"
+                            "0123456789abcdef0123456789abcdef\n"
                             "windows-size=100\n"
+
                             "android-url=https://example.com/update.apk\n"
-                            "android-sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+                            "android-sha256=0123456789abcdef0123456789abcdef"
+                            "0123456789abcdef0123456789abcdef\n"
                             "android-size=100\n"
                             "notes=https://example.com/notes\n"};
-  const auto bytes = std::as_bytes(std::span{manifest.constData(), static_cast<std::size_t>(manifest.size())});
-  const auto signature = epm::crypto::sign(keys->secret.bytes(), bytes);
+
+  const auto signature = epm::crypto::sign(keys->secret.bytes(), bytesOf(manifest));
   REQUIRE(signature.has_value());
   fake.replies.insert(QStringLiteral("manifest"), manifest);
   fake.replies.insert(QStringLiteral("manifest.sig"), toByteArray(*signature));
@@ -181,26 +274,40 @@ TEST_CASE("updates require a newer signed manifest")
     CHECK(updates.newVersion() == QStringLiteral("0.2.0"));
     CHECK(updates.notesUrl() == QStringLiteral("https://example.com/notes"));
     REQUIRE(fake.urls.size() == 2);
-    CHECK(fake.urls.at(0).fileName() == QStringLiteral("manifest"));
-    CHECK(fake.urls.at(1).fileName() == QStringLiteral("manifest.sig"));
+
+    const auto manifestUrl = fake.urls.at(0);
+    const auto signatureUrl = fake.urls.at(1);
+    CHECK(manifestUrl.fileName() == QStringLiteral("manifest"));
+    CHECK(signatureUrl.fileName() == QStringLiteral("manifest.sig"));
     CHECK(fake.limits.at(0) == 4096);
     CHECK(fake.limits.at(1) == 64);
 
     updates.skip();
-    CHECK(settings.value(QStringLiteral("updates/skipped")).toString() == QStringLiteral("0.2.0"));
-    CHECK(updates.newVersion().isEmpty());
-    CHECK(updates.notesUrl().isEmpty());
+    const auto skipped = settings.value(QStringLiteral("updates/skipped"));
+    CHECK(skipped.toString() == QStringLiteral("0.2.0"));
+    const auto skippedVersion = updates.newVersion();
+    const auto skippedNotes = updates.notesUrl();
+    CHECK(skippedVersion.isEmpty());
+    CHECK(skippedNotes.isEmpty());
+
     updates.checkNow();
-    CHECK(updates.newVersion().isEmpty());
-    CHECK(updates.notesUrl().isEmpty());
+    const auto refreshedVersion = updates.newVersion();
+    const auto refreshedNotes = updates.notesUrl();
+    CHECK(refreshedVersion.isEmpty());
+    CHECK(refreshedNotes.isEmpty());
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("the current version is not shown")
   {
     UpdateChecker updates{settings, key, QStringLiteral("0.2.0"), fake.fetch()};
     updates.setEnabled(true);
-    CHECK(updates.newVersion().isEmpty());
+    const auto offered = updates.newVersion();
+    CHECK(offered.isEmpty());
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("a bad signature is rejected")
   {
@@ -209,19 +316,23 @@ TEST_CASE("updates require a newer signed manifest")
     fake.replies.insert(QStringLiteral("manifest.sig"), toByteArray(corrupted));
     UpdateChecker updates{settings, key, QStringLiteral("0.1.0"), fake.fetch()};
     updates.setEnabled(true);
-    CHECK(updates.newVersion().isEmpty());
+    const auto offered = updates.newVersion();
+    CHECK(offered.isEmpty());
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("a missing signature is rejected")
   {
     fake.replies.insert(QStringLiteral("manifest.sig"), std::nullopt);
     UpdateChecker updates{settings, key, QStringLiteral("0.1.0"), fake.fetch()};
     updates.setEnabled(true);
-    CHECK(updates.newVersion().isEmpty());
+    const auto offered = updates.newVersion();
+    CHECK(offered.isEmpty());
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 #ifdef Q_OS_WIN
 TEST_CASE("self-update launches only the verified installer on request")
@@ -238,14 +349,16 @@ TEST_CASE("self-update launches only the verified installer on request")
   const auto keys = epm::crypto::make_sign_keys();
   REQUIRE(keys.has_value());
   const QByteArray payload{"signed installer contents"};
-  const auto hash = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+  const auto digest = QCryptographicHash::hash(payload, QCryptographicHash::Sha256);
+  const auto hash = digest.toHex();
+  const auto size = QByteArray::number(payload.size());
+
   const QByteArray manifest = QByteArray{"product=EPasswordManager\n"
                                          "version=0.2.0\n"
                                          "windows-url=https://example.com/remote-name.exe\n"
                                          "windows-sha256="} +
-                              hash + "\nwindows-size=" + QByteArray::number(payload.size()) + '\n';
-  const auto bytes = std::as_bytes(std::span{manifest.constData(), static_cast<std::size_t>(manifest.size())});
-  const auto signature = epm::crypto::sign(keys->secret.bytes(), bytes);
+                              hash + "\nwindows-size=" + size + '\n';
+  const auto signature = epm::crypto::sign(keys->secret.bytes(), bytesOf(manifest));
   REQUIRE(signature.has_value());
   auto signatureBytes = toByteArray(*signature);
 
@@ -254,6 +367,7 @@ TEST_CASE("self-update launches only the verified installer on request")
   bool downloadWorks = true;
   bool launchWorks = true;
   bool changeBeforeLaunch = false;
+
   int expectedDownloads = 1;
   int expectedLaunches = 0;
   int expectedLocks = 0;
@@ -266,15 +380,21 @@ TEST_CASE("self-update launches only the verified installer on request")
     expectedQuit = true;
   }
 
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("same-size payload with a wrong hash")
   {
     content[0] = 'X';
   }
 
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("wrong size")
   {
     content.chop(1);
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("wrong signature")
   {
@@ -282,16 +402,22 @@ TEST_CASE("self-update launches only the verified installer on request")
     expectedDownloads = 0;
   }
 
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("older offered version")
   {
     current = QStringLiteral("0.3.0");
     expectedDownloads = 0;
   }
 
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("download fails after writing the file")
   {
     downloadWorks = false;
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("launcher fails")
   {
@@ -299,6 +425,8 @@ TEST_CASE("self-update launches only the verified installer on request")
     expectedLaunches = 1;
     expectedLocks = 1;
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("installer changes after the initial verification")
   {
@@ -308,84 +436,58 @@ TEST_CASE("self-update launches only the verified installer on request")
 
   fake.replies.insert(QStringLiteral("manifest"), manifest);
   fake.replies.insert(QStringLiteral("manifest.sig"), signatureBytes);
-  UpdateChecker::Done pending;
-  QString target;
-  int downloads = 0;
-  int launches = 0;
-  int locks = 0;
-  int quits = 0;
-  UpdateChecker checker{settings,
-                        QString::fromLatin1(toByteArray(keys->public_key).toHex()),
-                        current,
-                        fake.fetch(),
-                        [&](const QUrl& url, qint64 size, const QString& path, UpdateChecker::Progress progress,
-                            UpdateChecker::Done done) -> void
-                        {
-                          ++downloads;
-                          CHECK(url.fileName() == QStringLiteral("remote-name.exe"));
-                          CHECK(size == payload.size());
-                          CHECK(QFileInfo{path}.absolutePath() == updatesDir.absolutePath());
-                          CHECK(QFileInfo{path}.fileName() != url.fileName());
-                          CHECK(QFileInfo{path}.suffix() == QStringLiteral("exe"));
-                          target = path;
-                          writeFile(path, content);
-                          progress(0.5);
-                          pending = std::move(done);
-                        },
-                        [&](const QString& path, const QStringList& arguments) -> bool
-                        {
-                          ++launches;
-                          CHECK(locks == 1);
-                          CHECK(path == target);
-                          const QStringList expected{QStringLiteral("/VERYSILENT"), QStringLiteral("/SUPPRESSMSGBOXES"),
-                                                     QStringLiteral("/NORESTART"),
-                                                     QStringLiteral("/CLOSEAPPLICATIONS")};
-                          CHECK(arguments == expected);
-                          return launchWorks;
-                        },
-                        folder.path()};
+  InstallProbe probe{updatesDir, payload, content, launchWorks, changeBeforeLaunch, {}, {}};
+  const auto download = [&probe](const QUrl& url, qint64 bytes, const QString& path,
+                                 UpdateChecker::Progress progress, UpdateChecker::Done done) -> void
+  { probe.download(url, bytes, path, progress, std::move(done)); };
+  const auto launch = [&probe](const QString& path, const QStringList& arguments) -> bool
+  { return probe.launch(path, arguments); };
+
+  const auto key = publicKeyHex(keys->public_key);
+  UpdateChecker checker{settings, key, current, fake.fetch(), download, launch, folder.path()};
+
   QObject::connect(&checker, &UpdateChecker::aboutToInstall, &checker,
-                   [&]() -> void
-                   {
-                     ++locks;
-                     if (changeBeforeLaunch)
-                     {
-                       writeFile(target, QByteArray{payload.size(), 'X'});
-                     }
-                   });
-  QObject::connect(&checker, &UpdateChecker::quitRequested, &checker, [&]() -> void { ++quits; });
+                   [&probe]() -> void { probe.lockVault(); });
+  QObject::connect(&checker, &UpdateChecker::quitRequested, &checker,
+                   [&probe]() -> void { ++probe.quits; });
 
   CHECK(checker.canInstall());
   checker.start();
   CHECK_FALSE(QFileInfo::exists(oldInstaller));
   checker.setEnabled(true);
-  CHECK(downloads == 0);
+  CHECK(probe.downloads == 0);
   checker.installUpdate();
-  REQUIRE(downloads == expectedDownloads);
-  if (downloads > 0)
+  REQUIRE(probe.downloads == expectedDownloads);
+
+  if (probe.downloads > 0)
   {
     CHECK(checker.busy());
     CHECK(checker.progress() == 0.5);
     checker.installUpdate();
-    CHECK(downloads == 1);
-    REQUIRE(pending);
-    pending(downloadWorks);
+    CHECK(probe.downloads == 1);
+    REQUIRE(probe.pending);
+    probe.pending(downloadWorks);
   }
-  CHECK(locks == expectedLocks);
-  CHECK(launches == expectedLaunches);
-  CHECK(quits == (expectedQuit ? 1 : 0));
+
+  CHECK(probe.locks == expectedLocks);
+  CHECK(probe.launches == expectedLaunches);
+  CHECK(probe.quits == (expectedQuit ? 1 : 0));
+
   if (expectedQuit)
   {
-    CHECK(checker.error().isEmpty());
-    CHECK(QFileInfo::exists(target));
+    const auto error = checker.error();
+    CHECK(error.isEmpty());
+    CHECK(QFileInfo::exists(probe.target));
   }
   else
   {
     CHECK_FALSE(checker.busy());
-    CHECK(checker.error().isEmpty() == (downloads == 0));
-    CHECK(updatesDir.entryList(QDir::Files | QDir::Hidden | QDir::System).isEmpty());
+    const auto error = checker.error();
+    CHECK(error.isEmpty() == (probe.downloads == 0));
+
+    const auto files = updatesDir.entryList(QDir::Files | QDir::Hidden | QDir::System);
+    CHECK(files.isEmpty());
   }
 }
 #endif
 
-// ---------------------------------------------------------------------------------------------------------------------

@@ -11,8 +11,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-// ---------------------------------------------------------------------------------------------------------------------
-
 namespace
 {
   auto pump_messages(DWORD milliseconds) -> void
@@ -26,19 +24,20 @@ namespace
         TranslateMessage(&message);
         DispatchMessageW(&message);
       }
+
       Sleep(10);
     }
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-
 TEST_CASE("type_credentials types username, tab, password and enter into a window")
 {
   const DWORD style = WS_OVERLAPPEDWINDOW | WS_VISIBLE | ES_MULTILINE | ES_WANTRETURN;
-  HWND edit =
-      CreateWindowExW(0, L"EDIT", L"", style, 100, 100, 400, 200, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  const auto instance = GetModuleHandleW(nullptr);
+  HWND edit = CreateWindowExW(0, L"EDIT", L"", style, 100, 100, 400, 200,
+                              nullptr, nullptr, instance, nullptr);
   REQUIRE(edit != nullptr);
+
   SetForegroundWindow(edit);
   pump_messages(300);
   if (GetForegroundWindow() != edit)
@@ -49,7 +48,8 @@ TEST_CASE("type_credentials types username, tab, password and enter into a windo
 
   QString password = QStringLiteral("p@ss-");
   password += QChar{0x00E9};
-  const bool typed = epm::app::type_credentials(reinterpret_cast<quintptr>(edit), QStringLiteral("alice"), password);
+  const auto window = reinterpret_cast<quintptr>(edit);
+  const bool typed = epm::app::type_credentials(window, QStringLiteral("alice"), password);
   pump_messages(500);
 
   std::array<wchar_t, 256> text{};
@@ -64,14 +64,14 @@ TEST_CASE("type_credentials types username, tab, password and enter into a windo
   CHECK(received == expected);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("type_credentials refuses a window that does not exist")
 {
   CHECK_FALSE(epm::app::type_credentials(0, QStringLiteral("a"), QStringLiteral("b")));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("the Ctrl+Alt+A message reaches AutoType and records the window")
 {
@@ -79,12 +79,14 @@ TEST_CASE("the Ctrl+Alt+A message reaches AutoType and records the window")
   QCoreApplication application{argc, nullptr};
   QTemporaryDir folder;
   REQUIRE(folder.isValid());
+
   epm::app::Session session{folder.filePath(QStringLiteral("vault.epmv")), 1, 8};
   epm::app::AutoType autoType{session};
   REQUIRE(autoType.available());
 
   int requests = 0;
-  QObject::connect(&autoType, &epm::app::AutoType::requested, [&requests]() -> void { ++requests; });
+  QObject::connect(&autoType, &epm::app::AutoType::requested,
+                   [&requests]() -> void { ++requests; });
   const DWORD thread = GetCurrentThreadId();
   REQUIRE(PostThreadMessageW(thread, WM_HOTKEY, epm::app::auto_type_hotkey_id, 0) != FALSE);
   QCoreApplication::processEvents();
@@ -92,4 +94,3 @@ TEST_CASE("the Ctrl+Alt+A message reaches AutoType and records the window")
   CHECK(requests == 1);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
