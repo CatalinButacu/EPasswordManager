@@ -71,6 +71,11 @@ Windows steps, each with its proof:
 3. Extension: fill a login. Proof: a local test page in Brave.
 4. Extension: offer to save a new login. Proof: the same test page.
 
+Fill behaviour (owner, 2026-12-24): an icon in the login field, one click to fill. Nothing fills by itself.
+
+Rule for steps 2 to 4: the extension takes the page address from the browser (`sender.url` or `sender.origin` in the
+service worker), never from text that the content script sends. Otherwise a page could claim the address of another site.
+
 To verify: the registry key Brave reads for Native Messaging hosts.
 
 Sources (opened 2026-12-24):

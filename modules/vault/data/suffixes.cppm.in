@@ -1,0 +1,22 @@
+module;
+
+#include <string_view>
+
+module epm.vault:suffixes;
+
+namespace epm::vault::detail
+{
+  using namespace std::string_view_literals;
+
+  inline constexpr std::string_view exact_suffixes[]{
+@exact_suffixes@
+  };
+
+  inline constexpr std::string_view wildcard_suffixes[]{
+@wildcard_suffixes@
+  };
+
+  inline constexpr std::string_view exception_suffixes[]{
+@exception_suffixes@
+  };
+}
