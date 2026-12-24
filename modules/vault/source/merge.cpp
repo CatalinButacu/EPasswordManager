@@ -2,10 +2,29 @@ module;
 
 #include <chrono>
 #include <cstddef>
+#include <span>
 #include <utility>
 #include <vector>
 
 module epm.vault;
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+  auto wins(const epm::vault::Entry& candidate, const epm::vault::Entry& current) -> bool
+  {
+    if (candidate.changed != current.changed)
+    {
+      return candidate.changed > current.changed;
+    }
+    if (candidate.deleted != current.deleted)
+    {
+      return candidate.deleted;
+    }
+    return epm::vault::encode(std::span{&candidate, 1}) > epm::vault::encode(std::span{&current, 1});
+  }
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -20,8 +39,7 @@ auto epm::vault::merge(const Vault& local, const Vault& remote) -> MergeResult
   for (const Entry& entry : local_entries)
   {
     const Entry* other = remote.find(entry.id);
-    if (other != nullptr &&
-        (other->changed > entry.changed || (other->changed == entry.changed && other->deleted && !entry.deleted)))
+    if (other != nullptr && wins(*other, entry))
     {
       entries.push_back(*other);
       ++from_remote;

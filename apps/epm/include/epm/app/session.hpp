@@ -4,12 +4,14 @@
 #include <epm/app/entry_model.hpp>
 
 #include <QByteArray>
+#include <QByteArrayView>
 #include <QObject>
 #include <QString>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -61,13 +63,26 @@ namespace epm::app
     void unlockedChanged();
     void vaultExistsChanged();
     void errorChanged();
+    void vaultSaved();
 
   private:
+    friend class SyncClient;
     struct State;
+    struct SyncSnapshot
+    {
+      QByteArray fingerprint;
+      QByteArray blob;
+      bool matchesRemote = false;
+    };
 
     auto setError(const QString& text) -> void;
     auto afterUnlock() -> void;
     auto refresh() -> void;
+    [[nodiscard]] auto syncFingerprint() const -> QByteArray;
+    auto syncSnapshot(QByteArrayView remote, bool forceUpload) -> std::expected<SyncSnapshot, QString>;
+    auto protectSyncState(QByteArrayView bytes, bool decrypt) const -> std::expected<QByteArray, QString>;
+    auto installJoinedVault(QByteArrayView blob, const QString& password) -> std::optional<QByteArray>;
+    auto rollbackJoinedVault() -> bool;
 
     QString vaultPath_;
     std::uint32_t kdfPasses_;

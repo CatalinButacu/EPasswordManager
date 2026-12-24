@@ -7,6 +7,7 @@ module;
 #include <filesystem>
 #include <span>
 #include <system_error>
+#include <vector>
 
 export module epm.vault:file;
 
@@ -34,9 +35,15 @@ export namespace epm::vault
           -> std::expected<VaultFile, std::errc>;
       [[nodiscard]] static auto open(std::filesystem::path path, std::span<const std::byte> password)
           -> std::expected<VaultFile, std::errc>;
+      [[nodiscard]] static auto open_blob(std::filesystem::path path, std::span<const std::byte> password,
+                                          std::span<const std::byte> blob) -> std::expected<VaultFile, std::errc>;
 
       [[nodiscard]] auto save(Vault next) -> std::expected<void, std::errc>;
       [[nodiscard]] auto vault() const noexcept -> const Vault&;
+      [[nodiscard]] auto encrypted_blob(const Vault& vault) const -> std::expected<std::vector<std::byte>, std::errc>;
+      [[nodiscard]] auto decrypt_blob(std::span<const std::byte> blob) const -> std::expected<Vault, std::errc>;
+      [[nodiscard]] auto derive_subkey(std::span<const char, 8> context) const
+          -> std::expected<epm::crypto::SecretBuffer, std::errc>;
 
     private:
       VaultFile() = default;

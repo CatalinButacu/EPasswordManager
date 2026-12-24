@@ -221,7 +221,14 @@ auto VaultFile::open(std::filesystem::path path, std::span<const std::byte> pass
     return std::unexpected(data.error());
   }
 
-  const auto bytes = std::as_bytes(std::span{*data});
+  return open_blob(std::move(path), password, std::as_bytes(std::span{*data}));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto VaultFile::open_blob(std::filesystem::path path, std::span<const std::byte> password,
+                          std::span<const std::byte> bytes) -> std::expected<VaultFile, std::errc>
+{
   if (bytes.size() < header_size)
   {
     return std::unexpected(std::errc::bad_message);
@@ -267,20 +274,14 @@ auto VaultFile::open(std::filesystem::path path, std::span<const std::byte> pass
     return std::unexpected(key.error());
   }
 
-  const auto plain = epm::crypto::open(key->bytes(), bytes.subspan(header_size), header);
-  if (!plain)
-  {
-    return std::unexpected(plain.error());
-  }
-
-  auto entries = epm::vault::decode(plain->bytes());
-  if (!entries)
-  {
-    return std::unexpected(entries.error());
-  }
-
   file.key_ = std::move(*key);
-  file.vault_ = Vault{std::move(*entries)};
+  auto vault = file.decrypt_blob(bytes);
+  if (!vault)
+  {
+    return std::unexpected(vault.error());
+  }
+
+  file.vault_ = std::move(*vault);
   return file;
 }
 
@@ -288,16 +289,13 @@ auto VaultFile::open(std::filesystem::path path, std::span<const std::byte> pass
 
 auto VaultFile::save(Vault next) -> std::expected<void, std::errc>
 {
-  const auto header = header_bytes(cost_, salt_);
-  const auto entries = next.entries();
-  const auto body = epm::vault::encode(entries);
-  const auto key = key_.bytes();
-  const auto sealed = epm::crypto::seal(key, body, header);
-  if (!sealed)
+  const auto blob = encrypted_blob(next);
+  if (!blob)
   {
-    return std::unexpected(sealed.error());
+    return std::unexpected(blob.error());
   }
-  const auto saved = write_file(path_, header, *sealed);
+  const std::span<const std::byte> bytes{*blob};
+  const auto saved = write_file(path_, bytes.first(header_size), bytes.subspan(header_size));
   if (!saved)
   {
     return std::unexpected(saved.error());
@@ -311,6 +309,51 @@ auto VaultFile::save(Vault next) -> std::expected<void, std::errc>
 auto VaultFile::vault() const noexcept -> const Vault&
 {
   return vault_;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto VaultFile::encrypted_blob(const Vault& vault) const -> std::expected<std::vector<std::byte>, std::errc>
+{
+  auto header = header_bytes(cost_, salt_);
+  const auto body = epm::vault::encode(vault.entries());
+  const auto sealed = epm::crypto::seal(key_.bytes(), body, header);
+  if (!sealed)
+  {
+    return std::unexpected(sealed.error());
+  }
+  header.insert(header.end(), sealed->begin(), sealed->end());
+  return header;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto VaultFile::decrypt_blob(std::span<const std::byte> blob) const -> std::expected<Vault, std::errc>
+{
+  const auto header = header_bytes(cost_, salt_);
+  if (blob.size() < header_size || !std::ranges::equal(blob.first(header_size), header))
+  {
+    return std::unexpected(std::errc::bad_message);
+  }
+  const auto plain = epm::crypto::open(key_.bytes(), blob.subspan(header_size), header);
+  if (!plain)
+  {
+    return std::unexpected(plain.error());
+  }
+  auto entries = epm::vault::decode(plain->bytes());
+  if (!entries)
+  {
+    return std::unexpected(entries.error());
+  }
+  return Vault{std::move(*entries)};
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto VaultFile::derive_subkey(std::span<const char, 8> context) const
+    -> std::expected<epm::crypto::SecretBuffer, std::errc>
+{
+  return epm::crypto::derive_subkey(key_.bytes(), context);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

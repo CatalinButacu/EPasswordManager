@@ -91,12 +91,11 @@ TEST_CASE("merge uses timestamps before considering deletion")
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("merge breaks timestamp ties by deletion and then locality")
+TEST_CASE("merge breaks timestamp ties by deletion before comparing content")
 {
   using namespace std::chrono_literals;
   const Vault live{{entry(std::byte{1}, 2s, "Local")}};
   const Vault deleted{{tombstone(std::byte{1}, 2s)}};
-  const Vault other_live{{entry(std::byte{1}, 2s, "Remote")}};
 
   const auto remote_delete = merge(live, deleted);
   REQUIRE(remote_delete.vault.entries().size() == 1);
@@ -108,11 +107,6 @@ TEST_CASE("merge breaks timestamp ties by deletion and then locality")
   CHECK(local_delete.vault.entries().front().deleted);
   CHECK(local_delete.from_remote == 0);
 
-  const auto both_live = merge(live, other_live);
-  REQUIRE(both_live.vault.entries().size() == 1);
-  CHECK(both_live.vault.entries().front().title == "Local");
-  CHECK(both_live.from_remote == 0);
-
   const auto both_deleted = merge(deleted, deleted);
   REQUIRE(both_deleted.vault.entries().size() == 1);
   CHECK(both_deleted.vault.entries().front().deleted);
@@ -121,7 +115,29 @@ TEST_CASE("merge breaks timestamp ties by deletion and then locality")
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-TEST_CASE("merge is idempotent and agrees across orders outside live ties")
+TEST_CASE("merge picks the same content in both directions when timestamps and deletion match")
+{
+  using namespace std::chrono_literals;
+  auto a = entry(std::byte{1}, 2s, "Shared title");
+  a.password = {'a'};
+  auto b = a;
+  b.password = {'b'};
+  const Vault first{{a}};
+  const Vault second{{b}};
+
+  const auto forward = merge(first, second);
+  const auto reverse = merge(second, first);
+  REQUIRE(forward.vault.entries().size() == 1);
+  REQUIRE(reverse.vault.entries().size() == 1);
+  CHECK(forward.vault.entries().front().password == b.password);
+  CHECK(reverse.vault.entries().front().password == b.password);
+  CHECK(forward.from_remote == 1);
+  CHECK(reverse.from_remote == 0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+TEST_CASE("merge is idempotent and agrees across orders")
 {
   using namespace std::chrono_literals;
   auto edited = entry(std::byte{2}, 3s, "Edited");

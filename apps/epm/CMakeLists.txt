@@ -2,6 +2,7 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2)
 qt_standard_project_setup(REQUIRES 6.12)
 
 set(EPM_UPDATE_PUBLIC_KEY "$ENV{EPM_UPDATE_PUBLIC_KEY}" CACHE STRING "Ed25519 update public key, 64 hex chars")
+set(EPM_SYNC_BASE_URL "" CACHE STRING "HTTPS origin for vault synchronization")
 if(NOT EPM_UPDATE_PUBLIC_KEY STREQUAL "")
   string(LENGTH "${EPM_UPDATE_PUBLIC_KEY}" update_key_length)
   if(NOT update_key_length EQUAL 64 OR NOT EPM_UPDATE_PUBLIC_KEY MATCHES "^[0-9a-f]+$")
@@ -13,21 +14,25 @@ add_library(epm_app_core STATIC
   include/epm/app/auto_type.hpp
   include/epm/app/entry_model.hpp
   include/epm/app/session.hpp
+  include/epm/app/sync_client.hpp
   include/epm/app/update_checker.hpp
   source/auto_type.cpp
   source/entry_model.cpp
   source/session.cpp
+  source/sync_client.cpp
   source/update_checker.cpp)
 target_include_directories(epm_app_core PUBLIC include)
 target_compile_features(epm_app_core PUBLIC cxx_std_23)
 target_compile_definitions(epm_app_core PRIVATE
   EPM_UPDATE_BASE_URL="${epm_update_base_url}"
+  EPM_SYNC_BASE_URL="${EPM_SYNC_BASE_URL}"
+  EPM_SYNC_TEST_PROFILE=$<BOOL:${EPM_TEST_PROFILE}>
   EPM_UPDATE_ALLOW_LOOPBACK=$<BOOL:${EPM_TEST_PROFILE}>)
 if(WIN32)
   target_compile_definitions(epm_app_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 target_link_libraries(epm_app_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network
-  PRIVATE epm::crypto epm::vault epm::health epm::update)
+  PRIVATE epm::crypto epm::vault epm::health epm::sync epm::update)
 
 qt_add_executable(epm_app source/main.cpp)
 set_source_files_properties(source/main.cpp PROPERTIES COMPILE_DEFINITIONS
@@ -89,8 +94,8 @@ endif()
 if(BUILD_TESTING)
   find_package(Catch2 3 CONFIG REQUIRED)
   include(Catch)
-  add_executable(epm_app_tests tests/session_test.cpp tests/update_checker_test.cpp
+  add_executable(epm_app_tests tests/session_test.cpp tests/sync_client_test.cpp tests/update_checker_test.cpp
     $<$<PLATFORM_ID:Windows>:tests/auto_type_test.cpp>)
-  target_link_libraries(epm_app_tests PRIVATE epm_app_core epm::crypto epm::update Catch2::Catch2WithMain)
+  target_link_libraries(epm_app_tests PRIVATE epm_app_core epm::crypto epm::sync epm::update Catch2::Catch2WithMain)
   catch_discover_tests(epm_app_tests TEST_PREFIX "app.")
 endif()

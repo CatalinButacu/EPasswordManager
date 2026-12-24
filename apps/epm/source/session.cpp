@@ -5,11 +5,13 @@
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QList>
 #include <QMimeData>
 #include <QString>
+#include <QTemporaryFile>
 #include <QVariantList>
 #include <QVariantMap>
 #include <algorithm>
@@ -40,7 +42,7 @@ using epm::crypto::SecretText;
 
 struct Session::State
 {
-  auto saveAndRefresh(Session& session, epm::vault::Vault next) -> bool;
+  auto saveAndRefresh(Session& session, epm::vault::Vault next, bool localEdit = true) -> bool;
 
   std::optional<epm::vault::VaultFile> file;
 };
@@ -76,6 +78,39 @@ namespace
   auto bytes_of(const SecretText& text) -> std::span<const std::byte>
   {
     return std::as_bytes(std::span{text});
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto bytes_of(QByteArrayView bytes) -> std::span<const std::byte>
+  {
+    return std::as_bytes(std::span{bytes.data(), static_cast<std::size_t>(bytes.size())});
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto to_byte_array(std::span<const std::byte> bytes) -> QByteArray
+  {
+    return {reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())};
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto same_vault(const epm::vault::Vault& left, const epm::vault::Vault& right) -> bool
+  {
+    if (left.entries().size() != right.entries().size())
+    {
+      return false;
+    }
+    for (const auto& entry : left.entries())
+    {
+      const auto* other = right.find(entry.id);
+      if (!other || epm::vault::encode(std::span{&entry, 1}) != epm::vault::encode(std::span{other, 1}))
+      {
+        return false;
+      }
+    }
+    return true;
   }
 
   // -------------------------------------------------------------------------------------------------------------------
@@ -491,7 +526,7 @@ auto Session::afterUnlock() -> void
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next) -> bool
+auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next, bool localEdit) -> bool
 {
   const bool hadBackup = session.backupExists();
   const auto saved = file->save(std::move(next));
@@ -505,6 +540,10 @@ auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next) ->
   if (hadBackup != session.backupExists())
   {
     emit session.vaultExistsChanged();
+  }
+  if (localEdit)
+  {
+    emit session.vaultSaved();
   }
   return true;
 }
@@ -529,6 +568,134 @@ auto Session::refresh() -> void
     rows.append(EntryRow{to_qstring(found->title), to_qstring(found->username), to_qstring(found->url), index});
   }
   entries_->reset(std::move(rows));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::syncFingerprint() const -> QByteArray
+{
+  return to_byte_array(epm::crypto::sha256(epm::vault::encode(state_->file->vault().entries())));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::syncSnapshot(QByteArrayView remote, bool forceUpload) -> std::expected<SyncSnapshot, QString>
+{
+  if (!state_->file)
+  {
+    return std::unexpected(tr("Unlock the vault to sync."));
+  }
+  auto& file = *state_->file;
+  std::optional<epm::vault::MergeResult> merged;
+  bool matchesRemote = false;
+  if (!remote.isEmpty())
+  {
+    const auto decoded = file.decrypt_blob(bytes_of(remote));
+    if (!decoded)
+    {
+      return std::unexpected(tr("The remote vault could not be opened with this vault's key."));
+    }
+    merged = epm::vault::merge(file.vault(), *decoded);
+    matchesRemote = same_vault(merged->vault, *decoded);
+  }
+  const auto& next = merged ? merged->vault : file.vault();
+  const auto encoded = epm::vault::encode(next.entries());
+  const auto fingerprint = epm::crypto::sha256(encoded);
+  SyncSnapshot snapshot{to_byte_array(fingerprint), {}, matchesRemote};
+  if (!matchesRemote || forceUpload)
+  {
+    const auto blob = file.encrypted_blob(next);
+    if (!blob)
+    {
+      return std::unexpected(message(blob.error()));
+    }
+    snapshot.blob = to_byte_array(*blob);
+  }
+  if (merged && merged->from_remote != 0 && !state_->saveAndRefresh(*this, std::move(merged->vault), false))
+  {
+    return std::unexpected(error());
+  }
+  return snapshot;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::protectSyncState(QByteArrayView bytes, bool decrypt) const -> std::expected<QByteArray, QString>
+{
+  if (!state_->file)
+  {
+    return std::unexpected(tr("Unlock the vault to access sync state."));
+  }
+  const auto key = state_->file->derive_subkey(std::span<const char, 8>{"EPMSYNC1", 8});
+  if (!key)
+  {
+    return std::unexpected(message(key.error()));
+  }
+  const auto data = bytes_of(bytes);
+  if (decrypt)
+  {
+    const auto plain = epm::crypto::open(key->bytes(), data, {});
+    if (!plain)
+    {
+      return std::unexpected(message(plain.error()));
+    }
+    return to_byte_array(plain->bytes());
+  }
+  const auto sealed = epm::crypto::seal(key->bytes(), data, {});
+  if (!sealed)
+  {
+    return std::unexpected(message(sealed.error()));
+  }
+  return to_byte_array(*sealed);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::installJoinedVault(QByteArrayView blob, const QString& password) -> std::optional<QByteArray>
+{
+  if (unlocked() || vaultExists())
+  {
+    setError(tr("A vault already exists."));
+    return std::nullopt;
+  }
+  const SecretText secret = to_secret(password);
+  auto file = epm::vault::VaultFile::open_blob(vaultPath_.toStdWString(), bytes_of(secret), bytes_of(blob));
+  if (!file)
+  {
+    setError(message(file.error()));
+    return std::nullopt;
+  }
+  const auto encoded = epm::vault::encode(file->vault().entries());
+  auto fingerprint = to_byte_array(epm::crypto::sha256(encoded));
+  const QFileInfo info{vaultPath_};
+  if (!QDir{}.mkpath(info.absolutePath()))
+  {
+    setError(tr("The vault folder could not be created."));
+    return std::nullopt;
+  }
+  QTemporaryFile temporary{info.absoluteFilePath() + QStringLiteral(".join-XXXXXX")};
+  if (!temporary.open() || temporary.write(blob.data(), blob.size()) != blob.size() || !temporary.flush() ||
+      !temporary.rename(info.absoluteFilePath()))
+  {
+    setError(tr("The downloaded vault could not be saved."));
+    return std::nullopt;
+  }
+  temporary.setAutoRemove(false);
+  state_->file.emplace(std::move(*file));
+  return fingerprint;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::rollbackJoinedVault() -> bool
+{
+  state_->file.reset();
+  if (!QFile::remove(vaultPath_))
+  {
+    emit vaultExistsChanged();
+    return false;
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

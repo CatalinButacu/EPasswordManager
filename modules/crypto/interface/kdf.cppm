@@ -36,6 +36,9 @@ export namespace epm::crypto
     [[nodiscard]] auto derive_key(std::span<const std::byte> password, std::span<const std::byte, salt_size> salt,
                                   KdfCost cost) noexcept
         -> std::expected<SecretBuffer, std::errc> EPM_PRE(is_valid(cost));
+
+    [[nodiscard]] auto derive_subkey(std::span<const std::byte> key, std::span<const char, 8> context) noexcept
+        -> std::expected<SecretBuffer, std::errc>;
   }
 }
 

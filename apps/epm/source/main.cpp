@@ -1,5 +1,6 @@
 #include <epm/app/auto_type.hpp>
 #include <epm/app/session.hpp>
+#include <epm/app/sync_client.hpp>
 #include <epm/app/update_checker.hpp>
 
 #include <QCoreApplication>
@@ -75,6 +76,15 @@ auto main(int argc, char* argv[]) -> int
 
   QSettings settings;
   QNetworkAccessManager network;
+  epm::app::SyncClient sync{session, epm::app::SyncClient::networkTransport(network)};
+  QObject::connect(&application, &QGuiApplication::applicationStateChanged, &sync,
+                   [&sync](Qt::ApplicationState state) -> void
+                   {
+                     if (state == Qt::ApplicationActive)
+                     {
+                       sync.applicationActivated();
+                     }
+                   });
   epm::app::UpdateChecker updates{settings, QStringLiteral(EPM_UPDATE_PUBLIC_KEY), QStringLiteral(EPM_APP_VERSION),
                                   epm::app::UpdateChecker::networkFetch(network),
                                   epm::app::UpdateChecker::networkDownload(network)};
