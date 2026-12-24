@@ -567,10 +567,10 @@ auto Session::report() const -> QVariantList
 auto Session::copySecret(const QString& text) -> void
 {
 #ifdef Q_OS_ANDROID
-  QJniObject::callStaticMethod<void>(
-      "org/epasswordmanager/app/MainActivity", "copySecret", "(Landroid/content/Context;Ljava/lang/String;)V",
-      QNativeInterface::QAndroidApplication::context().object<jobject>(),
-      QJniObject::fromString(text).object<jstring>());
+  QJniObject::callStaticMethod<void>("org/epasswordmanager/app/MainActivity", "copySecret",
+                                     "(Landroid/content/Context;Ljava/lang/String;)V",
+                                     QNativeInterface::QAndroidApplication::context().object<jobject>(),
+                                     QJniObject::fromString(text).object<jstring>());
 #else
   auto* data = new QMimeData;
   data->setText(text);
