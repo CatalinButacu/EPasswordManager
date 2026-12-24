@@ -1,8 +1,4 @@
 apps/epm-sign/source/main.cpp
-apps/epm-sync-server/source/dynamo_store.cpp
-apps/epm-sync-server/source/dynamo_store.hpp
-apps/epm-sync-server/source/main.cpp
-apps/epm-sync-server/tests/dynamo_store_test.cpp
 apps/epm/include/epm/app/auto_type.hpp
 apps/epm/include/epm/app/session.hpp
 apps/epm/include/epm/app/sync_client.hpp
