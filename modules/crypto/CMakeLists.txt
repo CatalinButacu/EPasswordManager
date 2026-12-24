@@ -13,6 +13,8 @@ epm_module(crypto
     interface/crypto.cppm
     interface/aead.cppm
     interface/concepts.cppm
+    interface/encoding.cppm
+    interface/hash.cppm
     interface/init.cppm
     interface/kdf.cppm
     interface/random.cppm
@@ -21,6 +23,8 @@ epm_module(crypto
     interface/sign.cppm
   SOURCES
     source/aead.cpp
+    source/encoding.cpp
+    source/hash.cpp
     source/init.cpp
     source/kdf.cpp
     source/random.cpp
@@ -29,6 +33,8 @@ epm_module(crypto
     source/sign.cpp
   TESTS
     tests/aead_test.cpp
+    tests/encoding_test.cpp
+    tests/hash_test.cpp
     tests/init_test.cpp
     tests/kdf_test.cpp
     tests/random_test.cpp

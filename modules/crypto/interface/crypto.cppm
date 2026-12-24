@@ -2,6 +2,8 @@ export module epm.crypto;
 
 export import :aead;
 export import :concepts;
+export import :encoding;
+export import :hash;
 export import :init;
 export import :kdf;
 export import :random;
