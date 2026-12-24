@@ -21,7 +21,7 @@ module epm.sync;
 
 import epm.crypto;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -35,27 +35,32 @@ namespace
   using sync::PairingUse;
   using sync::Store;
 
+  using DeviceResult = std::expected<DeviceRecord, HttpResponse>;
+  using SignatureTime = std::expected<std::int64_t, std::string_view>;
+  using AttemptResponse = std::optional<HttpResponse>;
+
   constexpr std::string_view device_path = "/v1/devices/";
   constexpr std::string_view since_path = "/v1/vault/since/";
   constexpr int store_attempts = 16;
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto reply(const HttpRequest& request, int status, json body = nullptr) -> HttpResponse
   {
     return {status,
-            {{"content-type", "application/json"}, {"x-epm-server-time", std::to_string(request.now)}},
+            {{"content-type", "application/json"},
+             {"x-epm-server-time", std::to_string(request.now)}},
             status == 204 ? std::string{} : body.dump()};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto error(const HttpRequest& request, int status, std::string_view text) -> HttpResponse
   {
     return reply(request, status, {{"error", text}});
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto header(const HttpRequest& request, const char* name) -> std::string_view
   {
@@ -63,10 +68,10 @@ namespace
     return it == request.headers.end() ? std::string_view{} : std::string_view(it->second);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto verify(const HttpRequest& request, std::span<const std::byte, 32> public_key)
-      -> std::expected<std::int64_t, std::string_view>
+      -> SignatureTime
   {
     const auto text = header(request, "x-epm-time");
     if (text.empty())
@@ -75,8 +80,9 @@ namespace
     }
 
     std::int64_t time = 0;
-    const auto end = text.data() + text.size();
-    const auto result = std::from_chars(text.data(), end, time);
+    const auto* begin = text.data();
+    const auto* end = begin + text.size();
+    const auto result = std::from_chars(begin, end, time);
     if (result.ec != std::errc{} || result.ptr != end)
     {
       return std::unexpected("signature");
@@ -91,23 +97,57 @@ namespace
 
     const auto high = std::max(time, request.now);
     const auto low = std::min(time, request.now);
-    if (static_cast<std::uint64_t>(high) - static_cast<std::uint64_t>(low) > sync::max_clock_skew_seconds)
+    const auto skew = static_cast<std::uint64_t>(high) - static_cast<std::uint64_t>(low);
+    if (skew > sync::max_clock_skew_seconds)
     {
       return std::unexpected("clock");
     }
     return time;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto authenticate(const HttpRequest& request, Store& store) -> std::expected<DeviceRecord, HttpResponse>
+  auto authorize_request(const HttpRequest& request, DeviceRecord& device)
+      -> std::expected<void, HttpResponse>
+  {
+    const auto time = verify(request, device.public_key);
+    if (!time)
+    {
+      return std::unexpected(error(request, 401, time.error()));
+    }
+    if (*time <= device.last_time)
+    {
+      return std::unexpected(error(request, 401, "replay"));
+    }
+
+    const auto minute = request.now / 60;
+    if (minute != device.minute)
+    {
+      device.minute = minute;
+      device.count = 0;
+    }
+    if (device.count >= sync::max_requests_per_minute)
+    {
+      return std::unexpected(error(request, 429, "rate"));
+    }
+
+    ++device.count;
+    device.last_time = *time;
+    return {};
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto authenticate(const HttpRequest& request, Store& store) -> DeviceResult
   {
     const auto account = header(request, "x-epm-account");
     const auto device_id = header(request, "x-epm-device");
-    if (account.empty() || device_id.empty())
+    const bool missing_account = account.empty();
+    if (missing_account || device_id.empty())
     {
       return std::unexpected(error(request, 401, "device"));
     }
+
     for (int attempt = 0; attempt < store_attempts; ++attempt)
     {
       auto device = store.find_device(account, device_id);
@@ -116,30 +156,13 @@ namespace
         return std::unexpected(error(request, 401, "device"));
       }
 
-      const auto time = verify(request, device->public_key);
-      if (!time)
-      {
-        return std::unexpected(error(request, 401, time.error()));
-      }
       const auto previous_time = device->last_time;
-      if (*time <= previous_time)
+      auto authorized = authorize_request(request, *device);
+      if (!authorized)
       {
-        return std::unexpected(error(request, 401, "replay"));
+        return std::unexpected(std::move(authorized.error()));
       }
 
-      const auto minute = request.now / 60;
-      if (minute != device->minute)
-      {
-        device->minute = minute;
-        device->count = 0;
-      }
-      if (device->count >= sync::max_requests_per_minute)
-      {
-        return std::unexpected(error(request, 429, "rate"));
-      }
-
-      ++device->count;
-      device->last_time = *time;
       if (store.save_device(*device, previous_time))
       {
         return std::move(*device);
@@ -148,14 +171,15 @@ namespace
     return std::unexpected(error(request, 503, "busy"));
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto verify_new_device(const HttpRequest& request, std::string_view encoded_key, int key_error_status)
-      -> std::expected<DeviceRecord, HttpResponse>
+  auto verify_new_device(const HttpRequest& request, std::string_view encoded_key,
+                         int key_error_status) -> DeviceResult
   {
     DeviceRecord device;
     const auto key = crypto::from_base64(encoded_key);
-    if (!key || key->size() != device.public_key.size())
+    const auto expected_size = device.public_key.size();
+    if (!key || key->size() != expected_size)
     {
       return std::unexpected(error(request, key_error_status, "device_key"));
     }
@@ -171,7 +195,7 @@ namespace
     return device;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto assign_device_id(DeviceRecord& device) -> bool
   {
@@ -184,7 +208,7 @@ namespace
     return true;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto code_hash(std::string_view code) -> std::string
   {
@@ -192,30 +216,45 @@ namespace
     return crypto::to_hex(digest);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto string_field(const json& body, const char* name) -> std::string_view
   {
     const auto it = body.find(name);
-    return it != body.end() && it->is_string() ? it->get_ref<const std::string&>() : std::string_view{};
+    const auto end = body.end();
+    if (it == end || !it->is_string())
+    {
+      return {};
+    }
+    return it->get_ref<const std::string&>();
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto equal_codes(std::string_view left, std::string_view right) -> bool
   {
-    return left.size() == right.size() && CRYPTO_memcmp(left.data(), right.data(), left.size()) == 0;
+    const auto size = left.size();
+    if (size != right.size())
+    {
+      return false;
+    }
+    return CRYPTO_memcmp(left.data(), right.data(), size) == 0;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto matching_step(const sync::TotpSecret& secret, std::string_view code, std::int64_t now,
                      std::int64_t last_step) -> std::optional<std::int64_t>
   {
-    if (now < 0 || code.size() != 6 || code.find_first_not_of("0123456789") != std::string_view::npos)
+    if (now < 0 || code.size() != 6)
     {
       return std::nullopt;
     }
+    if (code.find_first_not_of("0123456789") != std::string_view::npos)
+    {
+      return std::nullopt;
+    }
+
     const auto current = now / sync::totp_step_seconds;
     for (auto step = current + 1; step >= current - 1 && step >= 0 && step > last_step; --step)
     {
@@ -227,81 +266,167 @@ namespace
     return std::nullopt;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto match_factor(const MfaRecord& mfa, const json& body, const char* totp_field, std::int64_t now) -> PairingUse
+  auto match_factor(const MfaRecord& mfa, const json& body, const char* totp_field,
+                    std::int64_t now) -> PairingUse
   {
     if (!mfa.active)
     {
       return {};
     }
-    const auto step = matching_step(*mfa.active, string_field(body, totp_field), now, mfa.last_step);
+    const auto code = string_field(body, totp_field);
+    const auto step = matching_step(*mfa.active, code, now, mfa.last_step);
     if (step)
     {
       return {.step = step};
     }
+
     const auto recovery = sync::normalize_pairing_code(string_field(body, "recovery"));
-    const bool matches = recovery && !mfa.recovery_hash.empty() && equal_codes(code_hash(*recovery), mfa.recovery_hash);
-    return {.recovery = matches};
+    if (!recovery || mfa.recovery_hash.empty())
+    {
+      return {};
+    }
+    return {.recovery = equal_codes(code_hash(*recovery), mfa.recovery_hash)};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  auto consume_rotation_factor(MfaRecord& next, const json& body, std::int64_t now) -> bool
+  {
+    const auto use = match_factor(next, body, "code", now);
+    if (use.step)
+    {
+      next.last_step = *use.step;
+    }
+    else if (use.recovery)
+    {
+      next.recovery_hash.clear();
+    }
+    else
+    {
+      return false;
+    }
+    return true;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto no_store_reply(const HttpRequest& request, int status, json body) -> HttpResponse
+  {
+    auto response = reply(request, status, std::move(body));
+    response.headers.emplace("cache-control", "no-store");
+    return response;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto save_pending_mfa(const HttpRequest& request, Store& store, std::string_view account,
+                        const json& body, const sync::TotpSecret& secret,
+                        const std::string& version) -> AttemptResponse
+  {
+    const auto mfa = store.load_mfa(account);
+    auto next = mfa.value_or(MfaRecord{});
+    if (next.active)
+    {
+      if (!consume_rotation_factor(next, body, request.now))
+      {
+        return error(request, 403, "mfa");
+      }
+    }
+    else if (!body.is_object())
+    {
+      return error(request, 400, "json");
+    }
+
+    next.pending = secret;
+    next.version = version;
+    if (store.save_mfa(account, mfa, next))
+    {
+      return no_store_reply(request, 201, {{"secret", sync::base32_encode(secret)}});
+    }
+    if (!store.load_revision(account))
+    {
+      return error(request, 404, "account");
+    }
+    return std::nullopt;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto parse_mfa_body(const std::string& text) -> json
+  {
+    if (text.empty())
+    {
+      return json::object();
+    }
+    return json::parse(text, nullptr, false);
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
   auto post_mfa(const HttpRequest& request, Store& store, std::string_view account) -> HttpResponse
   {
-    const auto body = request.body.empty() ? json::object() : json::parse(request.body, nullptr, false);
+    const auto body = parse_mfa_body(request.body);
     sync::TotpSecret secret{};
     const auto version = sync::make_id();
     if (!version || !crypto::fill_random(secret))
     {
       return error(request, 500, "mfa");
     }
+
     for (int attempt = 0; attempt < store_attempts; ++attempt)
     {
-      const auto mfa = store.load_mfa(account);
-      auto next = mfa.value_or(MfaRecord{});
-      if (next.active)
+      if (auto response = save_pending_mfa(request, store, account, body, secret, *version))
       {
-        const auto use = match_factor(next, body, "code", request.now);
-        if (!use.step && !use.recovery)
-        {
-          return error(request, 403, "mfa");
-        }
-        if (use.step)
-        {
-          next.last_step = *use.step;
-        }
-        else
-        {
-          next.recovery_hash.clear();
-        }
-      }
-      else if (!body.is_object())
-      {
-        return error(request, 400, "json");
-      }
-      next.pending = secret;
-      next.version = *version;
-      if (store.save_mfa(account, mfa, next))
-      {
-        auto response = reply(request, 201, {{"secret", sync::base32_encode(secret)}});
-        response.headers.emplace("cache-control", "no-store");
-        return response;
-      }
-      if (!store.load_revision(account))
-      {
-        return error(request, 404, "account");
+        return std::move(*response);
       }
     }
     return error(request, 503, "busy");
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto confirm_mfa(const HttpRequest& request, Store& store, std::string_view account) -> HttpResponse
+  auto activate_mfa(const HttpRequest& request, Store& store, std::string_view account,
+                    const std::optional<MfaRecord>& mfa, std::int64_t step) -> AttemptResponse
+  {
+    const auto recovery = sync::make_pairing_code();
+    const auto version = sync::make_id();
+    if (!recovery || !version)
+    {
+      return error(request, 500, "mfa");
+    }
+    const auto normalized = sync::normalize_pairing_code(*recovery);
+    if (!normalized)
+    {
+      return error(request, 500, "mfa");
+    }
+
+    const MfaRecord next{.version = *version,
+                         .pending = std::nullopt,
+                         .active = mfa->pending,
+                         .recovery_hash = code_hash(*normalized),
+                         .last_step = step};
+    if (store.save_mfa(account, mfa, next))
+    {
+      return no_store_reply(request, 200, {{"recovery", *recovery}});
+    }
+
+    if (!store.load_revision(account))
+    {
+      return error(request, 404, "account");
+    }
+    return std::nullopt;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto confirm_mfa(const HttpRequest& request, Store& store, std::string_view account)
+      -> HttpResponse
   {
     const auto body = json::parse(request.body, nullptr, false);
     const auto code = string_field(body, "code");
+
     for (int attempt = 0; attempt < store_attempts; ++attempt)
     {
       const auto mfa = store.load_mfa(account);
@@ -314,47 +439,29 @@ namespace
       {
         return error(request, 403, "mfa");
       }
-      const auto recovery = sync::make_pairing_code();
-      const auto version = sync::make_id();
-      if (!recovery || !version)
+
+      if (auto response = activate_mfa(request, store, account, mfa, *step))
       {
-        return error(request, 500, "mfa");
-      }
-      const auto normalized = sync::normalize_pairing_code(*recovery);
-      if (!normalized)
-      {
-        return error(request, 500, "mfa");
-      }
-      const MfaRecord next{.version = *version,
-                           .pending = std::nullopt,
-                           .active = mfa->pending,
-                           .recovery_hash = code_hash(*normalized),
-                           .last_step = *step};
-      if (store.save_mfa(account, mfa, next))
-      {
-        auto response = reply(request, 200, {{"recovery", *recovery}});
-        response.headers.emplace("cache-control", "no-store");
-        return response;
-      }
-      if (!store.load_revision(account))
-      {
-        return error(request, 404, "account");
+        return std::move(*response);
       }
     }
     return error(request, 503, "busy");
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto post_accounts(const HttpRequest& request, Store& store) -> HttpResponse
   {
     const auto body = json::parse(request.body);
-    auto device = verify_new_device(request, body.at("device_key").get_ref<const std::string&>(), 400);
+    const auto& key = body.at("device_key");
+    auto device = verify_new_device(request, key.get_ref<const std::string&>(), 400);
     if (!device)
     {
       return std::move(device.error());
     }
-    const auto invite = sync::normalize_pairing_code(body.at("invite").get_ref<const std::string&>());
+
+    const auto& invite_field = body.at("invite");
+    const auto invite = sync::normalize_pairing_code(invite_field.get_ref<const std::string&>());
     if (!invite)
     {
       return error(request, 403, "invite");
@@ -363,6 +470,7 @@ namespace
     {
       return error(request, 500, "device");
     }
+
     auto account = sync::make_id();
     if (!account)
     {
@@ -376,7 +484,7 @@ namespace
     return reply(request, 201, {{"account", device->account}, {"device", device->device}});
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto get_vault(const HttpRequest& request, Store& store, std::string_view account) -> HttpResponse
   {
@@ -388,27 +496,51 @@ namespace
     return reply(request, 200, {{"revision", vault->revision}, {"blob", vault->blob}});
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto get_vault_since(const HttpRequest& request, Store& store, std::string_view account, std::string_view since)
-      -> HttpResponse
+  auto get_vault_since(const HttpRequest& request, Store& store, std::string_view account,
+                       std::string_view since) -> HttpResponse
   {
     std::uint64_t known = 0;
-    const auto end = since.data() + since.size();
-    const auto result = std::from_chars(since.data(), end, known);
+    const auto* begin = since.data();
+    const auto* end = begin + since.size();
+    const auto result = std::from_chars(begin, end, known);
     if (result.ec != std::errc{} || result.ptr != end)
     {
       return error(request, 400, "revision");
     }
+
     const auto revision = store.load_revision(account);
     if (!revision)
     {
       return error(request, 404, "account");
     }
-    return *revision == known ? reply(request, 204) : get_vault(request, store, account);
+    if (*revision == known)
+    {
+      return reply(request, 204);
+    }
+    return get_vault(request, store, account);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  auto vault_conflict(const HttpRequest& request, Store& store, std::string_view account)
+      -> HttpResponse
+  {
+    const auto current = store.load_revision(account);
+    if (!current)
+    {
+      return error(request, 404, "account");
+    }
+    const auto latest_mfa = store.load_mfa(account);
+    if (!latest_mfa || !latest_mfa->active)
+    {
+      return error(request, 403, "mfa");
+    }
+    return reply(request, 409, {{"revision", *current}});
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
   auto put_vault(const HttpRequest& request, Store& store, std::string_view account) -> HttpResponse
   {
@@ -417,13 +549,16 @@ namespace
     {
       return error(request, 403, "mfa");
     }
+
     auto body = json::parse(request.body);
     const auto& base = body.at("base");
     if (!base.is_number_unsigned())
     {
       return error(request, 400, "base");
     }
-    auto& blob = body.at("blob").get_ref<std::string&>();
+
+    auto& blob_field = body.at("blob");
+    auto& blob = blob_field.get_ref<std::string&>();
     const auto decoded = crypto::from_base64(blob);
     if (!decoded)
     {
@@ -437,35 +572,30 @@ namespace
     const auto revision = store.store_vault(account, base.get<std::uint64_t>(), std::move(blob));
     if (!revision)
     {
-      const auto current = store.load_revision(account);
-      if (!current)
-      {
-        return error(request, 404, "account");
-      }
-      const auto latest_mfa = store.load_mfa(account);
-      if (!latest_mfa || !latest_mfa->active)
-      {
-        return error(request, 403, "mfa");
-      }
-      return reply(request, 409, {{"revision", *current}});
+      return vault_conflict(request, store, account);
     }
     return reply(request, 200, {{"revision", *revision}});
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto post_pairing(const HttpRequest& request, Store& store, std::string_view account) -> HttpResponse
+  auto post_pairing(const HttpRequest& request, Store& store, std::string_view account)
+      -> HttpResponse
   {
     const auto code = sync::make_pairing_code();
     if (!code)
     {
       return error(request, 500, "pairing");
     }
+
     const auto normalized = sync::normalize_pairing_code(*code);
-    if (!normalized || request.now > std::numeric_limits<std::int64_t>::max() - sync::pairing_ttl_seconds)
+    constexpr auto latest_start =
+        std::numeric_limits<std::int64_t>::max() - sync::pairing_ttl_seconds;
+    if (!normalized || request.now > latest_start)
     {
       return error(request, 500, "pairing");
     }
+
     const auto expires = request.now + sync::pairing_ttl_seconds;
     if (!store.add_pairing(code_hash(*normalized), account, expires))
     {
@@ -474,7 +604,37 @@ namespace
     return reply(request, 201, {{"code", *code}, {"expires", expires}});
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  auto finish_registration(const HttpRequest& request, Store& store, DeviceRecord& device,
+                           const json& body, std::string_view hash) -> AttemptResponse
+  {
+    const auto pairing = store.load_pairing(hash, request.now);
+    if (!pairing || !store.load_revision(pairing->account))
+    {
+      return error(request, 401, "pairing");
+    }
+    device.account = pairing->account;
+    const auto mfa = store.load_mfa(device.account);
+
+    const bool has_totp = body.contains("totp");
+    const bool has_recovery = body.contains("recovery");
+    const bool one_factor = has_totp != has_recovery;
+    const auto use =
+        mfa && one_factor ? match_factor(*mfa, body, "totp", request.now) : PairingUse{};
+
+    if (!store.finish_pairing(hash, *pairing, mfa, use, device, request.now))
+    {
+      return std::nullopt;
+    }
+    if (!use.step && !use.recovery)
+    {
+      return error(request, 401, "mfa");
+    }
+    return reply(request, 201, {{"account", device.account}, {"device", device.device}});
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
   auto post_devices(const HttpRequest& request, Store& store) -> HttpResponse
   {
@@ -484,6 +644,7 @@ namespace
     {
       return std::move(device.error());
     }
+
     const auto code = sync::normalize_pairing_code(string_field(body, "code"));
     if (!code)
     {
@@ -494,32 +655,21 @@ namespace
     {
       return error(request, 500, "device");
     }
+
     for (int attempt = 0; attempt < store_attempts; ++attempt)
     {
-      const auto pairing = store.load_pairing(hash, request.now);
-      if (!pairing || !store.load_revision(pairing->account))
+      if (auto response = finish_registration(request, store, *device, body, hash))
       {
-        return error(request, 401, "pairing");
-      }
-      device->account = pairing->account;
-      const auto mfa = store.load_mfa(device->account);
-      const bool one_factor = body.contains("totp") != body.contains("recovery");
-      const auto use = mfa && one_factor ? match_factor(*mfa, body, "totp", request.now) : PairingUse{};
-      if (store.finish_pairing(hash, *pairing, mfa, use, *device, request.now))
-      {
-        if (!use.step && !use.recovery)
-        {
-          return error(request, 401, "mfa");
-        }
-        return reply(request, 201, {{"account", device->account}, {"device", device->device}});
+        return std::move(*response);
       }
     }
     return error(request, 503, "busy");
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto get_devices(const HttpRequest& request, Store& store, std::string_view account) -> HttpResponse
+  auto get_devices(const HttpRequest& request, Store& store, std::string_view account)
+      -> HttpResponse
   {
     auto body = json::array();
     for (const auto& device : store.list_devices(account))
@@ -529,10 +679,10 @@ namespace
     return reply(request, 200, std::move(body));
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto delete_device(const HttpRequest& request, Store& store, std::string_view account, std::string_view id)
-      -> HttpResponse
+  auto delete_device(const HttpRequest& request, Store& store, std::string_view account,
+                     std::string_view id) -> HttpResponse
   {
     if (!store.remove_device(account, id))
     {
@@ -540,88 +690,162 @@ namespace
     }
     return reply(request, 204);
   }
-}
 
-// ---------------------------------------------------------------------------------------------------------------------
-
-auto epm::sync::handle(const HttpRequest& request, Store& store) -> HttpResponse
-{
-  try
+  enum class Route
   {
-    const std::string_view path = request.path;
-    const auto& method = request.method;
-    if (path == "/v1/accounts" && method == "POST")
+    unknown,
+    account,
+    devices,
+    device,
+    vault,
+    vault_since,
+    pairing,
+    mfa,
+    mfa_confirm,
+  };
+
+  constexpr std::array exact_routes{
+      std::pair{std::string_view("/v1/accounts"), Route::account},
+      std::pair{std::string_view("/v1/devices"), Route::devices},
+      std::pair{std::string_view("/v1/vault"), Route::vault},
+      std::pair{std::string_view("/v1/pairing"), Route::pairing},
+      std::pair{std::string_view("/v1/mfa"), Route::mfa},
+      std::pair{std::string_view("/v1/mfa/confirm"), Route::mfa_confirm},
+  };
+
+  auto match_route(std::string_view path) -> Route
+  {
+    if (path.starts_with(device_path))
     {
-      return post_accounts(request, store);
+      const auto id = path.substr(device_path.size());
+      const bool has_id = !id.empty();
+      if (has_id && id.find('/') == std::string_view::npos)
+      {
+        return Route::device;
+      }
     }
-    if (path == "/v1/devices" && method == "POST")
+    if (path.starts_with(since_path))
     {
-      return post_devices(request, store);
+      return Route::vault_since;
     }
 
-    const auto id = path.starts_with(device_path) ? path.substr(device_path.size()) : std::string_view{};
-    const bool device_path_matched = !id.empty() && id.find('/') == std::string_view::npos;
-    const bool since = path.starts_with(since_path);
-    const bool vault = path == "/v1/vault";
-    const bool pairing = path == "/v1/pairing";
-    const bool devices = path == "/v1/devices";
-    const bool accounts = path == "/v1/accounts";
-    const bool mfa = path == "/v1/mfa";
-    const bool confirm = path == "/v1/mfa/confirm";
-    if (!vault && !since && !pairing && !devices && !device_path_matched && !accounts && !mfa && !confirm)
+    for (const auto& [exact_path, route] : exact_routes)
     {
-      return error(request, 404, "path");
+      if (path == exact_path)
+      {
+        return route;
+      }
     }
-    if (!((vault && (method == "GET" || method == "PUT")) || (since && method == "GET") ||
-          ((pairing || mfa || confirm) && method == "POST") || (devices && method == "GET") ||
-          ((accounts || device_path_matched) && method == "DELETE")))
-    {
-      return error(request, 405, "method");
-    }
+    return Route::unknown;
+  }
 
-    auto device = authenticate(request, store);
-    if (!device)
+  // -----------------------------------------------------------------------------------------------
+
+  auto allowed_authenticated_method(Route route, std::string_view method) -> bool
+  {
+    switch (route)
     {
-      return std::move(device.error());
+      case Route::vault:
+        return method == "GET" || method == "PUT";
+      case Route::vault_since:
+      case Route::devices:
+        return method == "GET";
+
+      case Route::pairing:
+      case Route::mfa:
+      case Route::mfa_confirm:
+        return method == "POST";
+
+      case Route::account:
+      case Route::device:
+        return method == "DELETE";
+      case Route::unknown:
+        return false;
     }
-    const auto& account = device->account;
-    if (accounts)
+    return false;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto dispatch_authenticated(const HttpRequest& request, Store& store, Route route,
+                              std::string_view path, const DeviceRecord& device) -> HttpResponse
+  {
+    const auto& account = device.account;
+    if (route == Route::account)
     {
-      store.delete_account(account, device->device);
+      store.delete_account(account, device.device);
       return reply(request, 204);
     }
-    if (since)
+    if (route == Route::vault_since)
     {
       return get_vault_since(request, store, account, path.substr(since_path.size()));
     }
+
     if (!store.load_revision(account))
     {
       return error(request, 404, "account");
     }
-    if (vault)
+
+    switch (route)
     {
-      return method == "PUT" ? put_vault(request, store, account) : get_vault(request, store, account);
+      case Route::vault:
+        if (request.method == "PUT")
+        {
+          return put_vault(request, store, account);
+        }
+        return get_vault(request, store, account);
+
+      case Route::mfa:
+        return post_mfa(request, store, account);
+      case Route::mfa_confirm:
+        return confirm_mfa(request, store, account);
+      case Route::pairing:
+        return post_pairing(request, store, account);
+
+      case Route::devices:
+        return get_devices(request, store, account);
+      case Route::device:
+        return delete_device(request, store, account, path.substr(device_path.size()));
+      default:
+        return error(request, 404, "path");
     }
-    if (mfa)
-    {
-      return post_mfa(request, store, account);
-    }
-    if (confirm)
-    {
-      return confirm_mfa(request, store, account);
-    }
-    if (pairing)
-    {
-      return post_pairing(request, store, account);
-    }
-    if (devices)
-    {
-      return get_devices(request, store, account);
-    }
-    return delete_device(request, store, account, id);
   }
-  catch (const json::exception&)
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto epm::sync::handle(const HttpRequest& request, Store& store) -> HttpResponse
+try
+{
+  const std::string_view path = request.path;
+  const auto route = match_route(path);
+  const auto& method = request.method;
+  if (route == Route::account && method == "POST")
   {
-    return error(request, 400, "json");
+    return post_accounts(request, store);
   }
+  if (route == Route::devices && method == "POST")
+  {
+    return post_devices(request, store);
+  }
+
+  if (route == Route::unknown)
+  {
+    return error(request, 404, "path");
+  }
+  if (!allowed_authenticated_method(route, method))
+  {
+    return error(request, 405, "method");
+  }
+
+  auto device = authenticate(request, store);
+  if (!device)
+  {
+    return std::move(device.error());
+  }
+  return dispatch_authenticated(request, store, route, path, *device);
+}
+catch (const json::exception&)
+{
+  return error(request, 400, "json");
 }

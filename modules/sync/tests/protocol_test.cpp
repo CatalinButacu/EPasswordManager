@@ -17,7 +17,7 @@ using epm::sync::sign_request;
 using epm::sync::signing_message;
 using epm::sync::verify_request;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("request signing message includes the body digest and decimal time")
 {
@@ -27,12 +27,13 @@ TEST_CASE("request signing message includes the body digest and decimal time")
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("request signatures verify only for the original request")
 {
   const auto keys = epm::crypto::make_sign_keys();
   REQUIRE(keys.has_value());
+
   constexpr auto method = "PUT";
   constexpr auto path = "/v1/vault";
   constexpr auto time = 1700000000;
@@ -45,7 +46,8 @@ TEST_CASE("request signatures verify only for the original request")
   auto changed_body = body;
   changed_body.front() ^= std::byte{1};
   auto changed_signature = *signature;
-  changed_signature.front() = changed_signature.front() == 'A' ? 'B' : 'A';
+  auto& first_character = changed_signature.front();
+  first_character = first_character == 'A' ? 'B' : 'A';
 
   CHECK(verify_request(public_key, method, path, time, body, *signature));
   CHECK_FALSE(verify_request(public_key, "POST", path, time, body, *signature));
@@ -57,13 +59,15 @@ TEST_CASE("request signatures verify only for the original request")
   changed_signature.front() = '@';
   CHECK_FALSE(verify_request(public_key, method, path, time, body, changed_signature));
   const std::array<std::byte, 65> oversized_signature{};
-  CHECK_FALSE(verify_request(public_key, method, path, time, body, epm::crypto::to_base64(oversized_signature)));
+  const auto oversized = epm::crypto::to_base64(oversized_signature);
+  CHECK_FALSE(verify_request(public_key, method, path, time, body, oversized));
+
   const auto bad_key = sign_request({}, method, path, time, body);
   REQUIRE_FALSE(bad_key.has_value());
   CHECK(bad_key.error() == std::errc::invalid_argument);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync IDs are random 32-character lowercase hex strings")
 {
@@ -76,13 +80,14 @@ TEST_CASE("sync IDs are random 32-character lowercase hex strings")
   CHECK(*first != *second);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("pairing codes use unpadded RFC 4648 base32 in groups of four")
 {
   const auto code = make_pairing_code();
   REQUIRE(code.has_value());
   REQUIRE(code->size() == 32);
+
   constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   for (std::size_t i = 0; i < code->size(); ++i)
   {
@@ -95,22 +100,27 @@ TEST_CASE("pairing codes use unpadded RFC 4648 base32 in groups of four")
       CHECK(alphabet.find((*code)[i]) != std::string_view::npos);
     }
   }
-  CHECK(std::string_view("AEIMQUY4").find(code->back()) != std::string_view::npos);
-  CHECK(normalize_pairing_code(*code).has_value());
+
+  constexpr std::string_view final_characters = "AEIMQUY4";
+  CHECK(final_characters.find(code->back()) != std::string_view::npos);
+  const auto normalized = normalize_pairing_code(*code);
+  CHECK(normalized.has_value());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("pairing codes normalize case and separators but reject invalid input")
 {
   const auto normalized = normalize_pairing_code("abcd efgh-ijkl mnop qrst uvwx yz");
   REQUIRE(normalized.has_value());
   CHECK(*normalized == "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
-  CHECK_FALSE(normalize_pairing_code("ABCDEFGHIJKLMNOPQRSTUVWXY").has_value());
-  CHECK_FALSE(normalize_pairing_code("1BCDEFGHIJKLMNOPQRSTUVWXYZ").has_value());
+  const auto too_short = normalize_pairing_code("ABCDEFGHIJKLMNOPQRSTUVWXY");
+  CHECK_FALSE(too_short.has_value());
+  const auto invalid_character = normalize_pairing_code("1BCDEFGHIJKLMNOPQRSTUVWXYZ");
+  CHECK_FALSE(invalid_character.has_value());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("TOTP matches the last six digits of the RFC 6238 SHA-1 vectors")
 {
@@ -120,6 +130,7 @@ TEST_CASE("TOTP matches the last six digits of the RFC 6238 SHA-1 vectors")
   {
     secret[i] = static_cast<std::byte>(key[i]);
   }
+
   CHECK(epm::sync::base32_encode(secret) == "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ");
   CHECK(epm::sync::totp_code(secret, 59 / 30) == "287082");
   CHECK(epm::sync::totp_code(secret, 1111111109 / 30) == "081804");

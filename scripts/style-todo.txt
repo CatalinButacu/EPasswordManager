@@ -58,15 +58,6 @@ modules/health/tests/generator_test.cpp
 modules/health/tests/master_test.cpp
 modules/health/tests/passphrase_test.cpp
 modules/health/tests/report_test.cpp
-modules/sync/interface/protocol.cppm
-modules/sync/interface/store.cppm
-modules/sync/source/lambda.cpp
-modules/sync/source/memory_store.cpp
-modules/sync/source/protocol.cpp
-modules/sync/source/server.cpp
-modules/sync/tests/lambda_test.cpp
-modules/sync/tests/protocol_test.cpp
-modules/sync/tests/server_test.cpp
 modules/update/interface/key_file.cppm
 modules/update/interface/manifest.cppm
 modules/update/interface/release.cppm

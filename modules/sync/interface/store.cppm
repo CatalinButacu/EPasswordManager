@@ -64,57 +64,82 @@ export namespace epm::sync
     class Store
     {
     public:
+      Store() = default;
       virtual ~Store() = default;
-      [[nodiscard]] virtual auto create_account(std::string_view invite_hash, const DeviceRecord& device) -> bool = 0;
+      Store(const Store&) = default;
+      Store(Store&&) = default;
+      auto operator=(const Store&) -> Store& = default;
+      auto operator=(Store&&) -> Store& = default;
+
+      [[nodiscard]] virtual auto create_account(std::string_view invite_hash,
+                                                const DeviceRecord& device) -> bool = 0;
       virtual auto delete_account(std::string_view account, std::string_view caller) -> void = 0;
       [[nodiscard]] virtual auto add_device(const DeviceRecord& device) -> bool = 0;
       [[nodiscard]] virtual auto find_device(std::string_view account, std::string_view device)
           -> std::optional<DeviceRecord> = 0;
-      [[nodiscard]] virtual auto save_device(const DeviceRecord& device, std::int64_t previous_time) -> bool = 0;
-      [[nodiscard]] virtual auto list_devices(std::string_view account) -> std::vector<DeviceRecord> = 0;
-      [[nodiscard]] virtual auto remove_device(std::string_view account, std::string_view device) -> bool = 0;
-      [[nodiscard]] virtual auto load_revision(std::string_view account) -> std::optional<std::uint64_t> = 0;
-      [[nodiscard]] virtual auto load_vault(std::string_view account) -> std::optional<VaultRecord> = 0;
-      [[nodiscard]] virtual auto store_vault(std::string_view account, std::uint64_t base, std::string blob)
+      [[nodiscard]] virtual auto save_device(const DeviceRecord& device, std::int64_t previous_time)
+          -> bool = 0;
+      [[nodiscard]] virtual auto list_devices(std::string_view account)
+          -> std::vector<DeviceRecord> = 0;
+      [[nodiscard]] virtual auto remove_device(std::string_view account, std::string_view device)
+          -> bool = 0;
+      [[nodiscard]] virtual auto load_revision(std::string_view account)
           -> std::optional<std::uint64_t> = 0;
+      [[nodiscard]] virtual auto load_vault(std::string_view account)
+          -> std::optional<VaultRecord> = 0;
+      [[nodiscard]] virtual auto store_vault(std::string_view account, std::uint64_t base,
+                                             std::string blob) -> std::optional<std::uint64_t> = 0;
       [[nodiscard]] virtual auto load_mfa(std::string_view account) -> std::optional<MfaRecord> = 0;
-      [[nodiscard]] virtual auto save_mfa(std::string_view account, const std::optional<MfaRecord>& expected,
+      [[nodiscard]] virtual auto save_mfa(std::string_view account,
+                                          const std::optional<MfaRecord>& expected,
                                           const MfaRecord& next) -> bool = 0;
       [[nodiscard]] virtual auto add_pairing(std::string_view code_hash, std::string_view account,
                                              std::int64_t expires) -> bool = 0;
       [[nodiscard]] virtual auto load_pairing(std::string_view code_hash, std::int64_t now)
           -> std::optional<PairingRecord> = 0;
-      [[nodiscard]] virtual auto finish_pairing(std::string_view code_hash, const PairingRecord& pairing,
-                                                const std::optional<MfaRecord>& mfa, const PairingUse& use,
-                                                const DeviceRecord& device, std::int64_t now) -> bool = 0;
+      [[nodiscard]] virtual auto finish_pairing(std::string_view code_hash,
+                                                const PairingRecord& pairing,
+                                                const std::optional<MfaRecord>& mfa,
+                                                const PairingUse& use,
+                                                const DeviceRecord& device, std::int64_t now)
+          -> bool = 0;
     };
 
     class MemoryStore final : public Store
     {
     public:
       auto add_invite(std::string_view invite_hash) -> void;
-      [[nodiscard]] auto create_account(std::string_view invite_hash, const DeviceRecord& device) -> bool override;
+      [[nodiscard]] auto create_account(std::string_view invite_hash, const DeviceRecord& device)
+          -> bool override;
       auto delete_account(std::string_view account, std::string_view caller) -> void override;
       [[nodiscard]] auto add_device(const DeviceRecord& device) -> bool override;
       [[nodiscard]] auto find_device(std::string_view account, std::string_view device)
           -> std::optional<DeviceRecord> override;
-      [[nodiscard]] auto save_device(const DeviceRecord& device, std::int64_t previous_time) -> bool override;
-      [[nodiscard]] auto list_devices(std::string_view account) -> std::vector<DeviceRecord> override;
-      [[nodiscard]] auto remove_device(std::string_view account, std::string_view device) -> bool override;
-      [[nodiscard]] auto load_revision(std::string_view account) -> std::optional<std::uint64_t> override;
-      [[nodiscard]] auto load_vault(std::string_view account) -> std::optional<VaultRecord> override;
-      [[nodiscard]] auto store_vault(std::string_view account, std::uint64_t base, std::string blob)
-          -> std::optional<std::uint64_t> override;
-      [[nodiscard]] auto load_mfa(std::string_view account) -> std::optional<MfaRecord> override;
-      [[nodiscard]] auto save_mfa(std::string_view account, const std::optional<MfaRecord>& expected,
-                                  const MfaRecord& next) -> bool override;
-      [[nodiscard]] auto add_pairing(std::string_view code_hash, std::string_view account, std::int64_t expires)
+      [[nodiscard]] auto save_device(const DeviceRecord& device, std::int64_t previous_time)
           -> bool override;
+      [[nodiscard]] auto list_devices(std::string_view account)
+          -> std::vector<DeviceRecord> override;
+      [[nodiscard]] auto remove_device(std::string_view account, std::string_view device)
+          -> bool override;
+      [[nodiscard]] auto load_revision(std::string_view account)
+          -> std::optional<std::uint64_t> override;
+      [[nodiscard]] auto load_vault(std::string_view account)
+          -> std::optional<VaultRecord> override;
+      [[nodiscard]] auto store_vault(std::string_view account, std::uint64_t base,
+                                     std::string blob) -> std::optional<std::uint64_t> override;
+      [[nodiscard]] auto load_mfa(std::string_view account) -> std::optional<MfaRecord> override;
+      [[nodiscard]] auto save_mfa(std::string_view account,
+                                  const std::optional<MfaRecord>& expected,
+                                  const MfaRecord& next) -> bool override;
+      [[nodiscard]] auto add_pairing(std::string_view code_hash, std::string_view account,
+                                     std::int64_t expires) -> bool override;
       [[nodiscard]] auto load_pairing(std::string_view code_hash, std::int64_t now)
           -> std::optional<PairingRecord> override;
       [[nodiscard]] auto finish_pairing(std::string_view code_hash, const PairingRecord& pairing,
-                                        const std::optional<MfaRecord>& mfa, const PairingUse& use,
-                                        const DeviceRecord& device, std::int64_t now) -> bool override;
+                                        const std::optional<MfaRecord>& mfa,
+                                        const PairingUse& use,
+                                        const DeviceRecord& device, std::int64_t now)
+          -> bool override;
 
     private:
       std::mutex mutex_;

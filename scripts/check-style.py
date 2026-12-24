@@ -3,6 +3,8 @@
 import argparse
 from collections import Counter
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
 import subprocess
@@ -281,10 +283,16 @@ def clang_findings(clang_tidy, files, fix):
     paths = {(ROOT / name).resolve(): name for name in files}
     findings, errors = set(), set()
     qt = {}
-    for offset in range(0, len(sources), 20):
-        result = subprocess.run(arguments + sources[offset:offset + 20], cwd=ROOT,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                encoding="utf-8", errors="replace")
+    def run(batch):
+        return subprocess.run(arguments + batch, cwd=ROOT, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+
+    # One file per process. A fix rewrites shared headers, so it stays a single process.
+    jobs = 1 if fix else max(1, min(8, (os.cpu_count() or 2) // 2))
+    batches = [sources] if fix else [[source] for source in sources]
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        results = list(pool.map(run, batches))
+    for result in results:
         saw_diagnostic = False
         for line in result.stdout.splitlines():
             match = DIAGNOSTIC.fullmatch(line)

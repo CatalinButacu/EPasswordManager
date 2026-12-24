@@ -10,7 +10,7 @@
 import epm.crypto;
 import epm.sync;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -21,7 +21,7 @@ namespace
   constexpr std::int64_t now = 1700000040;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync Lambda event maps a GET and normalizes header names")
 {
@@ -45,7 +45,7 @@ TEST_CASE("sync Lambda event maps a GET and normalizes header names")
   CHECK(request->now == now);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync Lambda event decodes base64 as exact body bytes")
 {
@@ -62,7 +62,7 @@ TEST_CASE("sync Lambda event decodes base64 as exact body bytes")
   CHECK(request->body == std::string("a\0b", 3));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync Lambda event accepts a null body")
 {
@@ -78,7 +78,7 @@ TEST_CASE("sync Lambda event accepts a null body")
   CHECK(request->body.empty());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync Lambda rejects malformed events")
 {
@@ -87,22 +87,35 @@ TEST_CASE("sync Lambda rejects malformed events")
   {
     event = "{";
   }
+
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("missing raw path")
   {
     event = R"({"requestContext":{"http":{"method":"GET"}}})";
   }
+
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("missing method")
   {
     event = R"({"rawPath":"/v1/vault","requestContext":{"http":{}}})";
   }
+
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("bad base64")
   {
     event = R"({"rawPath":"/v1/vault","requestContext":{"http":{"method":"PUT"}},
       "body":"!!!!","isBase64Encoded":true})";
   }
+
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("non-string header")
   {
-    event = R"({"rawPath":"/v1/vault","requestContext":{"http":{"method":"GET"}},"headers":{"Accept":1}})";
+    event = R"({"rawPath":"/v1/vault","requestContext":{"http":{"method":"GET"}},
+      "headers":{"Accept":1}})";
   }
 
   const auto request = sync::request_from_event(event, now);
@@ -110,33 +123,39 @@ TEST_CASE("sync Lambda rejects malformed events")
   CHECK(request.error() == std::errc::invalid_argument);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync Lambda serializes the HTTP response envelope")
 {
-  const sync::HttpResponse response{409, {{"content-type", "application/json"}}, R"({"revision":1})"};
+  const sync::HttpResponse response{
+      409, {{"content-type", "application/json"}}, R"({"revision":1})"};
   const auto event = json::parse(sync::response_to_event(response));
   CHECK(event.at("statusCode") == response.status);
-  CHECK(event.at("headers") == json(response.headers));
+  const json headers(response.headers);
+  CHECK(event.at("headers") == headers);
   CHECK(event.at("body") == response.body);
   CHECK(event.at("isBase64Encoded") == false);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sync Lambda handles a signed account creation event")
 {
   const auto keys = crypto::make_sign_keys();
   REQUIRE(keys.has_value());
   constexpr std::string_view invite = "AAAAAAAAAAAAAAAAAAAAAAAAAA";
-  const auto body = json{{"device_key", crypto::to_base64(keys->public_key)}, {"invite", invite}}.dump();
+
+  const json registration{{"device_key", crypto::to_base64(keys->public_key)}, {"invite", invite}};
+  const auto body = registration.dump();
+  const auto body_bytes = std::as_bytes(std::span(body));
   const auto signature =
-      sync::sign_request(keys->secret.bytes(), "POST", "/v1/accounts", now, std::as_bytes(std::span(body)));
+      sync::sign_request(keys->secret.bytes(), "POST", "/v1/accounts", now, body_bytes);
   REQUIRE(signature.has_value());
 
+  const json headers{{"X-EPM-Time", std::to_string(now)}, {"X-EPM-Signature", *signature}};
   const json event{{"rawPath", "/v1/accounts"},
                    {"requestContext", {{"http", {{"method", "POST"}}}}},
-                   {"headers", {{"X-EPM-Time", std::to_string(now)}, {"X-EPM-Signature", *signature}}},
+                   {"headers", headers},
                    {"body", body},
                    {"isBase64Encoded", false}};
   const auto request = sync::request_from_event(event.dump(), now);
