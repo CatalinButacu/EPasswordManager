@@ -117,6 +117,10 @@ try {
   . .\scripts\env.ps1
 
   Write-Host '== Build and test =='
+  # A tagged build is a release. Without the key it could never update itself.
+  if ($env:GITHUB_REF_TYPE -eq 'tag' -and [string]::IsNullOrWhiteSpace($env:EPM_UPDATE_PUBLIC_KEY)) {
+    throw 'A tagged build needs EPM_UPDATE_PUBLIC_KEY (repository variable).'
+  }
   Invoke-Native 'Build and test' { cmake --workflow --preset windows-release }
 
   Write-Host '== Package =='

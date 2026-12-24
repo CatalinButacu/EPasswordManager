@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 60
     env:
       EPM_VS_VERSION: '[18.0,20.0)'
+      # Public half of the update key; a repository variable, not a secret.
+      EPM_UPDATE_PUBLIC_KEY: ${{ vars.EPM_UPDATE_PUBLIC_KEY }}
     defaults:
       run:
         shell: pwsh
