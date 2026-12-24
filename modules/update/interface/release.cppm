@@ -8,7 +8,7 @@ module;
 
 export module epm.update:release;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 export namespace epm::update
 {
@@ -23,8 +23,9 @@ export namespace epm::update
       auto operator<=>(const Version&) const = default;
     };
 
-    [[nodiscard]] auto parse_version(std::string_view text) noexcept -> std::expected<Version, std::errc>;
+    [[nodiscard]] auto parse_version(std::string_view text) noexcept
+        -> std::expected<Version, std::errc>;
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

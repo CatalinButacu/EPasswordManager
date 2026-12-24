@@ -24,20 +24,22 @@ import epm.update;
 
 using epm::crypto::SecretText;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
   constexpr std::size_t input_limit = 4096;
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   class ConsoleEcho
   {
   public:
     ConsoleEcho() = default;
     ConsoleEcho(const ConsoleEcho&) = delete;
+    ConsoleEcho(ConsoleEcho&&) = delete;
     auto operator=(const ConsoleEcho&) -> ConsoleEcho& = delete;
+    auto operator=(ConsoleEcho&&) -> ConsoleEcho& = delete;
 
     ~ConsoleEcho()
     {
@@ -46,6 +48,8 @@ namespace
         restore();
       }
     }
+
+    // ---------------------------------------------------------------------------------------------
 
     auto hide() noexcept -> bool
     {
@@ -59,6 +63,7 @@ namespace
       {
         return false;
       }
+
       hidden_ = SetConsoleMode(input_, mode_ & ~static_cast<DWORD>(ENABLE_ECHO_INPUT)) != 0;
 #else
       if (tcgetattr(STDIN_FILENO, &mode_) != 0)
@@ -71,6 +76,8 @@ namespace
 #endif
       return hidden_;
     }
+
+    // ---------------------------------------------------------------------------------------------
 
     auto restore() noexcept -> bool
     {
@@ -93,10 +100,16 @@ namespace
     bool hidden_ = false;
   };
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   struct PasswordLine
   {
+    PasswordLine() = default;
+    PasswordLine(const PasswordLine&) = delete;
+    PasswordLine(PasswordLine&&) = delete;
+    auto operator=(const PasswordLine&) -> PasswordLine& = delete;
+    auto operator=(PasswordLine&&) -> PasswordLine& = delete;
+
     std::string text;
 
     ~PasswordLine()
@@ -105,7 +118,7 @@ namespace
     }
   };
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto read_password(std::string_view prompt) -> std::expected<SecretText, std::errc>
   {
@@ -125,12 +138,13 @@ namespace
     {
       return std::unexpected(std::errc::io_error);
     }
+
     const auto first = line.text.begin();
     const auto last = line.text.end();
     return SecretText{first, last};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto path_exists(const std::filesystem::path& path) -> std::expected<bool, std::errc>
   {
@@ -147,7 +161,7 @@ namespace
     return std::filesystem::exists(status);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto read_file(const std::filesystem::path& path) -> std::expected<std::string, std::errc>
   {
@@ -169,13 +183,15 @@ namespace
     {
       return std::unexpected(std::errc::file_too_large);
     }
+
     contents.resize(static_cast<std::size_t>(count));
     return contents;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto write_file(const std::filesystem::path& path, std::span<const std::byte> bytes, std::ios::openmode mode) -> bool
+  auto write_file(const std::filesystem::path& path, std::span<const std::byte> bytes,
+                  std::ios::openmode mode) -> bool
   {
     std::ofstream file{path, std::ios::binary | mode};
     if (!file)
@@ -189,7 +205,7 @@ namespace
     return static_cast<bool>(file);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto public_hex(std::span<const std::byte, epm::crypto::sign_public_size> key) -> std::string
   {
@@ -205,7 +221,7 @@ namespace
     return hex;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto fail(std::string_view message) -> int
   {
@@ -213,7 +229,62 @@ namespace
     return 1;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  auto confirm_password(const SecretText& password) -> int
+  {
+    const auto repeated = read_password("Repeat password: ");
+    if (!repeated)
+    {
+      return fail("Could not read a hidden password.");
+    }
+    if (!std::ranges::equal(password, *repeated))
+    {
+      return fail("Passwords do not match.");
+    }
+    return 0;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto generate_key_files(const std::filesystem::path& key_path,
+                          const std::filesystem::path& public_path,
+                          const SecretText& password) -> int
+  {
+    const auto keys = epm::crypto::make_sign_keys();
+    if (!keys)
+    {
+      return fail("Could not generate a signing key.");
+    }
+
+    const auto secret = keys->secret.bytes();
+    const std::span password_text{password};
+    const auto password_bytes = std::as_bytes(password_text);
+    const auto sealed =
+        epm::update::seal_key_file(secret, password_bytes, epm::crypto::kdf_moderate);
+    if (!sealed)
+    {
+      return fail("Could not protect the signing key.");
+    }
+
+    auto hex = public_hex(keys->public_key);
+    hex.push_back('\n');
+    const std::span public_text{hex};
+    const auto public_bytes = std::as_bytes(public_text);
+    if (!write_file(key_path, *sealed, std::ios::noreplace))
+    {
+      return fail("Could not create update.key.");
+    }
+    if (!write_file(public_path, public_bytes, std::ios::noreplace))
+    {
+      return fail("Could not create update.pub.");
+    }
+
+    std::cout << hex;
+    return 0;
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
   auto keygen(const std::filesystem::path& folder) -> int
   {
@@ -235,77 +306,25 @@ namespace
     {
       return fail("Could not read a hidden password.");
     }
+
+    const auto confirmation = confirm_password(*password);
+    if (confirmation != 0)
     {
-      const auto repeated = read_password("Repeat password: ");
-      if (!repeated)
-      {
-        return fail("Could not read a hidden password.");
-      }
-      if (!std::ranges::equal(*password, *repeated))
-      {
-        return fail("Passwords do not match.");
-      }
+      return confirmation;
     }
     if (password->size() < 12)
     {
       return fail("Password must be at least 12 characters.");
     }
 
-    const auto keys = epm::crypto::make_sign_keys();
-    if (!keys)
-    {
-      return fail("Could not generate a signing key.");
-    }
-    const auto secret = keys->secret.bytes();
-    const std::span password_text{*password};
-    const auto password_bytes = std::as_bytes(password_text);
-    const auto sealed = epm::update::seal_key_file(secret, password_bytes, epm::crypto::kdf_moderate);
-    if (!sealed)
-    {
-      return fail("Could not protect the signing key.");
-    }
-
-    auto hex = public_hex(keys->public_key);
-    hex.push_back('\n');
-    const std::span public_text{hex};
-    const auto public_bytes = std::as_bytes(public_text);
-    if (!write_file(key_path, *sealed, std::ios::noreplace))
-    {
-      return fail("Could not create update.key.");
-    }
-    if (!write_file(public_path, public_bytes, std::ios::noreplace))
-    {
-      return fail("Could not create update.pub.");
-    }
-    std::cout << hex;
-    return 0;
+    return generate_key_files(key_path, public_path, *password);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto sign_manifest(const std::filesystem::path& key_path, const std::filesystem::path& manifest_path) -> int
+  auto write_signature(const std::filesystem::path& manifest_path,
+                       const epm::crypto::SecretBuffer& key) -> int
   {
-    const auto password = read_password("Password: ");
-    if (!password)
-    {
-      return fail("Could not read a hidden password.");
-    }
-
-    const auto key_file = read_file(key_path);
-    if (!key_file)
-    {
-      return fail("Could not read the signing key file.");
-    }
-    const std::span key_text{*key_file};
-    const auto key_bytes = std::as_bytes(key_text);
-    const std::span password_text{*password};
-    const auto password_bytes = std::as_bytes(password_text);
-    const auto key = epm::update::open_key_file(key_bytes, password_bytes);
-    if (!key)
-    {
-      return fail("Could not unlock the signing key.");
-    }
-
     const auto manifest = read_file(manifest_path);
     if (!manifest)
     {
@@ -316,9 +335,10 @@ namespace
     {
       return fail("Invalid update manifest.");
     }
+
     const std::span manifest_text{*manifest};
     const auto manifest_bytes = std::as_bytes(manifest_text);
-    const auto secret = key->bytes();
+    const auto secret = key.bytes();
     const auto signature = epm::crypto::sign(secret, manifest_bytes);
     if (!signature)
     {
@@ -333,9 +353,39 @@ namespace
     }
     return 0;
   }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto sign_manifest(const std::filesystem::path& key_path,
+                     const std::filesystem::path& manifest_path) -> int
+  {
+    const auto password = read_password("Password: ");
+    if (!password)
+    {
+      return fail("Could not read a hidden password.");
+    }
+
+    const auto key_file = read_file(key_path);
+    if (!key_file)
+    {
+      return fail("Could not read the signing key file.");
+    }
+
+    const std::span key_text{*key_file};
+    const auto key_bytes = std::as_bytes(key_text);
+    const std::span password_text{*password};
+    const auto password_bytes = std::as_bytes(password_text);
+    const auto key = epm::update::open_key_file(key_bytes, password_bytes);
+    if (!key)
+    {
+      return fail("Could not unlock the signing key.");
+    }
+
+    return write_signature(manifest_path, *key);
+  }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto main(int argc, char* argv[]) -> int
 {
@@ -352,4 +402,4 @@ auto main(int argc, char* argv[]) -> int
   return 2;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

@@ -22,15 +22,18 @@ using epm::crypto::SecretBuffer;
 using epm::update::key_file_format;
 using epm::update::key_file_magic;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
-  constexpr std::size_t header_size =
-      key_file_magic.size() + sizeof(key_file_format) + 2 * sizeof(std::uint32_t) + epm::crypto::salt_size;
-  constexpr std::size_t file_size = header_size + epm::crypto::seal_overhead + epm::crypto::sign_secret_size;
+  constexpr auto magic_size = key_file_magic.size();
+  constexpr std::size_t header_size = magic_size + sizeof(key_file_format) +
+                                      2 * sizeof(std::uint32_t) + epm::crypto::salt_size;
+  constexpr std::size_t file_size =
+      header_size + epm::crypto::seal_overhead + epm::crypto::sign_secret_size;
+  using Salt = std::span<const std::byte, epm::crypto::salt_size>;
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto put(std::vector<std::byte>& out, std::uint32_t value) -> void
   {
@@ -45,9 +48,9 @@ namespace
     out.insert(end, first, last);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto header_bytes(KdfCost cost, std::span<const std::byte, epm::crypto::salt_size> salt) -> std::vector<std::byte>
+  auto header_bytes(KdfCost cost, Salt salt) -> std::vector<std::byte>
   {
     const auto magic_first = key_file_magic.begin();
     const auto magic_last = key_file_magic.end();
@@ -56,6 +59,7 @@ namespace
     out.push_back(std::byte{key_file_format});
     put(out, cost.passes);
     put(out, cost.memory_kib);
+
     const auto end = out.end();
     const auto salt_first = salt.begin();
     const auto salt_last = salt.end();
@@ -63,7 +67,7 @@ namespace
     return out;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   class Reader
   {
@@ -72,6 +76,8 @@ namespace
     {
     }
 
+    // ---------------------------------------------------------------------------------------------
+
     template <std::size_t Count>
     auto take() noexcept -> std::span<const std::byte, Count>
     {
@@ -79,6 +85,8 @@ namespace
       offset_ += Count;
       return part.template first<Count>();
     }
+
+    // ---------------------------------------------------------------------------------------------
 
     template <typename T>
     auto get() noexcept -> T
@@ -99,11 +107,45 @@ namespace
     std::span<const std::byte, header_size> data_;
     std::size_t offset_ = 0;
   };
+
+  // -----------------------------------------------------------------------------------------------
+
+  struct KeyHeader
+  {
+    KdfCost cost;
+    Salt salt;
+  };
+
+  auto read_header(std::span<const std::byte, header_size> header)
+      -> std::expected<KeyHeader, std::errc>
+  {
+    const auto bad_message = std::unexpected(std::errc::bad_message);
+    Reader reader{header};
+    const auto magic = reader.take<magic_size>();
+    const auto format = reader.get<std::uint8_t>();
+    const auto passes = reader.get<std::uint32_t>();
+    const auto memory_kib = reader.get<std::uint32_t>();
+    const auto salt = reader.take<epm::crypto::salt_size>();
+    const auto magic_matches = std::ranges::equal(magic, key_file_magic);
+
+    if (!magic_matches || format != key_file_format)
+    {
+      return bad_message;
+    }
+
+    const KdfCost cost{passes, memory_kib};
+    if (!epm::crypto::is_valid(cost))
+    {
+      return bad_message;
+    }
+    return KeyHeader{cost, salt};
+  }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto epm::update::seal_key_file(std::span<const std::byte> secret, std::span<const std::byte> password, KdfCost cost)
+auto epm::update::seal_key_file(std::span<const std::byte> secret,
+                                std::span<const std::byte> password, KdfCost cost)
     -> std::expected<std::vector<std::byte>, std::errc>
 {
   EPM_ASSERT(secret.size() == epm::crypto::sign_secret_size);
@@ -137,9 +179,10 @@ auto epm::update::seal_key_file(std::span<const std::byte> secret, std::span<con
   return out;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto epm::update::open_key_file(std::span<const std::byte> bytes, std::span<const std::byte> password)
+auto epm::update::open_key_file(std::span<const std::byte> bytes,
+                                std::span<const std::byte> password)
     -> std::expected<SecretBuffer, std::errc>
 {
   const auto bad_message = std::unexpected(std::errc::bad_message);
@@ -149,25 +192,13 @@ auto epm::update::open_key_file(std::span<const std::byte> bytes, std::span<cons
   }
 
   const auto header = bytes.first<header_size>();
-  Reader reader{header};
-  const auto magic = reader.take<key_file_magic.size()>();
-  const auto format = reader.get<std::uint8_t>();
-  const auto passes = reader.get<std::uint32_t>();
-  const auto memory_kib = reader.get<std::uint32_t>();
-  const auto salt = reader.take<epm::crypto::salt_size>();
-  const auto magic_matches = std::ranges::equal(magic, key_file_magic);
-  if (!magic_matches || format != key_file_format)
+  const auto parsed = read_header(header);
+  if (!parsed)
   {
-    return bad_message;
+    return std::unexpected(parsed.error());
   }
 
-  const KdfCost cost{passes, memory_kib};
-  if (!epm::crypto::is_valid(cost))
-  {
-    return bad_message;
-  }
-
-  const auto key = epm::crypto::derive_key(password, salt, cost);
+  const auto key = epm::crypto::derive_key(password, parsed->salt, parsed->cost);
   if (!key)
   {
     return std::unexpected(key.error());
@@ -183,4 +214,4 @@ auto epm::update::open_key_file(std::span<const std::byte> bytes, std::span<cons
   return secret;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

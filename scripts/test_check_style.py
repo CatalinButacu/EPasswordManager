@@ -59,6 +59,18 @@ class CheckStyleTest(unittest.TestCase):
         self.assertEqual(findings("f(Span{a.data() + a.size(), b.size()});", "6"), [1])
         self.assertEqual(findings("auto f() -> void { a.data(), a.size(); }", "6"), [1])
 
+    def test_contract_clauses_are_not_calls(self):
+        source = """auto f() -> int
+  EPM_PRE(ready())
+  EPM_POST(result, valid(result));
+auto g() -> int EPM_PRE(ready())
+{
+  return value();
+}
+"""
+        self.assertEqual(findings(source, "6"), [])
+        self.assertEqual(findings(source.replace("ready()", "ready() && enabled()", 1), "6"), [2])
+
     def test_qt_literal_macros_are_not_calls(self):
         for macro, literal in [
             ("QStringLiteral", '"text"'),

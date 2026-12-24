@@ -17,7 +17,7 @@ small enough to read without scanning unrelated code.
 | 8 | Put a `// ----` separator between consecutive named function definitions in the same scope. | `check-style.py` |
 | Errors | Use `std::expected` with `std::errc`; no custom error enums in modules. | Review |
 | Headers | Give non-module headers include guards. | Review |
-| Comments | No comments in C++, except separators and the first line that explains an acronym file name (`// AEAD: ...`). | Review |
+| Comments | No comments in C++, except separators and a first line that says what the file is (`// AEAD: ...`). | Review |
 
 ## Examples
 

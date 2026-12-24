@@ -17,7 +17,7 @@ module epm.update;
 
 import epm.crypto;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -27,7 +27,7 @@ namespace
                                { return ch == '\n' || ch == '\r' || (ch >= ' ' && ch <= '~'); });
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto is_sha256(std::string_view text) noexcept -> bool
   {
@@ -40,7 +40,7 @@ namespace
                                { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); });
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto valid_url(std::string_view url, bool allow_loopback) noexcept -> bool
   {
@@ -50,7 +50,11 @@ namespace
     }
 
     constexpr std::string_view prefix = "http://127.0.0.1:";
-    if (!allow_loopback || !url.starts_with(prefix))
+    if (!allow_loopback)
+    {
+      return false;
+    }
+    if (!url.starts_with(prefix))
     {
       return false;
     }
@@ -58,12 +62,13 @@ namespace
     url.remove_prefix(prefix.size());
     const auto port = url.substr(0, url.find_first_of("/?#"));
     unsigned short number = 0;
-    const auto* end = port.data() + port.size();
-    const auto result = std::from_chars(port.data(), end, number);
+    const auto* data = port.data();
+    const auto* end = data + port.size();
+    const auto result = std::from_chars(data, end, number);
     return result.ec == std::errc{} && result.ptr == end && number != 0;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   struct PackageFields
   {
@@ -72,135 +77,183 @@ namespace
     std::string_view size;
   };
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  auto empty_package(PackageFields fields) noexcept -> bool
+  {
+    if (!fields.url.empty())
+    {
+      return false;
+    }
+    if (!fields.sha256.empty())
+    {
+      return false;
+    }
+    return fields.size.empty();
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
   auto parse_package(PackageFields fields, bool allow_loopback)
       -> std::expected<std::optional<epm::update::Package>, std::errc>
   {
-    if (fields.url.empty() && fields.sha256.empty() && fields.size.empty())
+    if (empty_package(fields))
     {
       return std::nullopt;
     }
-    if (!valid_url(fields.url, allow_loopback) || !is_sha256(fields.sha256) || fields.size.empty())
+
+    const auto bad_message = std::unexpected(std::errc::bad_message);
+    if (!valid_url(fields.url, allow_loopback))
     {
-      return std::unexpected(std::errc::bad_message);
+      return bad_message;
+    }
+    const auto valid_hash = is_sha256(fields.sha256);
+    if (!valid_hash || fields.size.empty())
+    {
+      return bad_message;
     }
 
     std::size_t size = 0;
-    const auto* end = fields.size.data() + fields.size.size();
-    const auto result = std::from_chars(fields.size.data(), end, size);
+    const auto* data = fields.size.data();
+    const auto* end = data + fields.size.size();
+    const auto result = std::from_chars(data, end, size);
     if (result.ec != std::errc{} || result.ptr != end || size == 0 || size > 536'870'912)
     {
-      return std::unexpected(std::errc::bad_message);
+      return bad_message;
     }
 
     return epm::update::Package{std::string{fields.url}, std::string{fields.sha256}, size};
   }
-}
+  // -----------------------------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------------------------------------------------
-
-auto epm::update::parse_manifest(std::string_view text, bool allow_loopback) -> std::expected<Manifest, std::errc>
-{
-  const auto bad_message = std::unexpected(std::errc::bad_message);
-  if (text.size() > 4096 || !is_printable(text))
+  struct ManifestFields
   {
-    return bad_message;
+    std::string_view product;
+    std::string_view version;
+    PackageFields windows;
+    PackageFields android;
+    std::string_view notes;
+  };
+
+  auto field_for(ManifestFields& fields, std::string_view key) noexcept -> std::string_view*
+  {
+    const std::pair<std::string_view, std::string_view*> entries[]{
+        {"product", &fields.product},
+        {"version", &fields.version},
+        {"windows-url", &fields.windows.url},
+        {"windows-sha256", &fields.windows.sha256},
+        {"windows-size", &fields.windows.size},
+
+        {"android-url", &fields.android.url},
+        {"android-sha256", &fields.android.sha256},
+        {"android-size", &fields.android.size},
+        {"notes", &fields.notes},
+    };
+
+    for (const auto& [name, field] : entries)
+    {
+      if (name == key)
+      {
+        return field;
+      }
+    }
+    return nullptr;
   }
 
-  std::string_view product;
-  std::string_view version_text;
-  PackageFields windows;
-  PackageFields android;
-  std::string_view notes;
-  while (!text.empty())
-  {
-    const auto newline = text.find('\n');
-    auto line = text.substr(0, newline);
-    text.remove_prefix(newline == std::string_view::npos ? text.size() : newline + 1);
-    if (line.ends_with('\r'))
-    {
-      line.remove_suffix(1);
-    }
-    if (line.empty())
-    {
-      continue;
-    }
+  // -----------------------------------------------------------------------------------------------
 
+  auto store_field(ManifestFields& fields, std::string_view line) noexcept -> bool
+  {
     const auto equals = line.find('=');
     if (equals == std::string_view::npos)
     {
-      return bad_message;
+      return false;
     }
 
     const auto key = line.substr(0, equals);
     const auto value = line.substr(equals + 1);
-    std::string_view* field = nullptr;
-    if (key == "product")
+    auto* field = field_for(fields, key);
+    if (field == nullptr || !field->empty())
     {
-      field = &product;
-    }
-    else if (key == "version")
-    {
-      field = &version_text;
-    }
-    else if (key == "windows-url")
-    {
-      field = &windows.url;
-    }
-    else if (key == "windows-sha256")
-    {
-      field = &windows.sha256;
-    }
-    else if (key == "windows-size")
-    {
-      field = &windows.size;
-    }
-    else if (key == "android-url")
-    {
-      field = &android.url;
-    }
-    else if (key == "android-sha256")
-    {
-      field = &android.sha256;
-    }
-    else if (key == "android-size")
-    {
-      field = &android.size;
-    }
-    else if (key == "notes")
-    {
-      field = &notes;
+      return false;
     }
 
-    if (field == nullptr || !field->empty() || value.empty())
+    if (value.empty())
     {
-      return bad_message;
+      return false;
     }
     *field = value;
+    return true;
   }
 
-  if (product != product_name || (!notes.empty() && !valid_url(notes, allow_loopback)))
+  // -----------------------------------------------------------------------------------------------
+
+  auto read_fields(std::string_view text, ManifestFields& fields) noexcept -> bool
+  {
+    while (!text.empty())
+    {
+      const auto newline = text.find('\n');
+      auto line = text.substr(0, newline);
+      text.remove_prefix(newline == std::string_view::npos ? text.size() : newline + 1);
+      if (line.ends_with('\r'))
+      {
+        line.remove_suffix(1);
+      }
+
+      const auto blank = line.empty();
+      if (!blank && !store_field(fields, line))
+      {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto epm::update::parse_manifest(std::string_view text, bool allow_loopback)
+    -> std::expected<Manifest, std::errc>
+{
+  const auto bad_message = std::unexpected(std::errc::bad_message);
+  if (text.size() > 4096)
+  {
+    return bad_message;
+  }
+  if (!is_printable(text))
   {
     return bad_message;
   }
 
-  const auto version = parse_version(version_text);
-  auto windows_package = parse_package(windows, allow_loopback);
-  auto android_package = parse_package(android, allow_loopback);
+  ManifestFields fields;
+  if (!read_fields(text, fields) || fields.product != product_name)
+  {
+    return bad_message;
+  }
+  const auto no_notes = fields.notes.empty();
+  if (!no_notes && !valid_url(fields.notes, allow_loopback))
+  {
+    return bad_message;
+  }
+
+  const auto version = parse_version(fields.version);
+  auto windows_package = parse_package(fields.windows, allow_loopback);
+  auto android_package = parse_package(fields.android, allow_loopback);
   if (!version || !windows_package || !android_package || (!*windows_package && !*android_package))
   {
     return bad_message;
   }
 
-  return Manifest{*version, std::move(*windows_package), std::move(*android_package), std::string{notes}};
+  return Manifest{*version, std::move(*windows_package), std::move(*android_package),
+                  std::string{fields.notes}};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::update::check(std::span<const std::byte> manifest, std::span<const std::byte> signature,
-                        std::span<const std::byte, epm::crypto::sign_public_size> public_key, Version current,
-                        Platform platform, bool allow_loopback) -> std::expected<std::optional<Update>, std::errc>
+                        std::span<const std::byte, epm::crypto::sign_public_size> public_key,
+                        Version current, Platform platform, bool allow_loopback)
+    -> std::expected<std::optional<Update>, std::errc>
 {
   if (signature.size() != epm::crypto::signature_size)
   {
@@ -229,4 +282,4 @@ auto epm::update::check(std::span<const std::byte> manifest, std::span<const std
                 std::move(parsed->notes)};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

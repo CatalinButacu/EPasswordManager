@@ -180,8 +180,10 @@ def check(source):
                     report(line, "2", "more than eight code lines without a blank line")
 
     signatures = {signature for *_, signature in bodies if signature is not None}
+    contracts = {i for i in pairs if words[i] == "(" and i > 0
+                 and words[i - 1] in {"EPM_PRE", "EPM_POST"}}
     calls = {
-        i for i in pairs if words[i] == "(" and i not in signatures
+        i for i in pairs if words[i] == "(" and i not in signatures and i not in contracts
         and call_name(words, i) is not None
     }
     statement_bodies = {body[0] for body in bodies if not body[3]}
@@ -193,10 +195,12 @@ def check(source):
     }
     # A direct semicolon marks a statement block, where a comma is not an argument separator.
     statement_scopes = {parents[i] for i, word in enumerate(words) if word == ";"}
-    argument_scopes = calls | {i for i in pairs if words[i] == "{" and i not in statement_scopes}
+    argument_scopes = calls | contracts | {
+        i for i in pairs if words[i] == "{" and i not in statement_scopes
+    }
 
     def slot(scope):
-        while scope is not None and scope not in calls and words[scope] != "{":
+        while scope is not None and scope not in argument_scopes and words[scope] != "{":
             scope = parents[scope]
         return scope
 

@@ -18,7 +18,7 @@ using epm::crypto::verify;
 using epm::update::open_key_file;
 using epm::update::seal_key_file;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -30,7 +30,7 @@ namespace
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("a protected signing key round trips and still signs")
 {
@@ -41,15 +41,19 @@ TEST_CASE("a protected signing key round trips and still signs")
   const auto sealed = seal_key_file(original, password, {1, 8});
   REQUIRE(sealed.has_value());
 
-  constexpr std::array prefix{std::byte{'E'}, std::byte{'P'}, std::byte{'M'}, std::byte{'K'}, std::byte{1},
-                              std::byte{1},   std::byte{0},   std::byte{0},   std::byte{0},   std::byte{8},
-                              std::byte{0},   std::byte{0},   std::byte{0}};
-  constexpr auto header_size = prefix.size() + epm::crypto::salt_size;
+  constexpr std::array prefix{std::byte{'E'}, std::byte{'P'}, std::byte{'M'}, std::byte{'K'},
+                              std::byte{1},   std::byte{1},   std::byte{0},   std::byte{0},
+                              std::byte{0},   std::byte{8},   std::byte{0},   std::byte{0},
+                              std::byte{0}};
+  constexpr auto prefix_size = prefix.size();
+  constexpr auto header_size = prefix_size + epm::crypto::salt_size;
+
   const std::span file{*sealed};
   REQUIRE(file.size() == header_size + epm::crypto::sign_secret_size + epm::crypto::seal_overhead);
-  const auto file_prefix = file.first<prefix.size()>();
+  const auto file_prefix = file.first<prefix_size>();
   CHECK(std::ranges::equal(file_prefix, prefix));
-  const auto salt = file.subspan<prefix.size(), epm::crypto::salt_size>();
+
+  const auto salt = file.subspan<prefix_size, epm::crypto::salt_size>();
   const auto key = epm::crypto::derive_key(password, salt, {1, 8});
   REQUIRE(key.has_value());
   const auto key_bytes = key->bytes();
@@ -69,7 +73,7 @@ TEST_CASE("a protected signing key round trips and still signs")
   CHECK(verify(keys->public_key, message, *signature));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("key files reject the wrong password and malformed data")
 {
@@ -87,11 +91,15 @@ TEST_CASE("key files reject the wrong password and malformed data")
     CHECK(open_key_file(*sealed, wrong) == bad_message);
   }
 
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("changed header")
   {
     (*sealed)[13] ^= std::byte{1};
     CHECK(open_key_file(*sealed, password) == bad_message);
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("changed sealed key")
   {
@@ -99,11 +107,15 @@ TEST_CASE("key files reject the wrong password and malformed data")
     CHECK(open_key_file(*sealed, password) == bad_message);
   }
 
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("truncated file")
   {
     sealed->pop_back();
     CHECK(open_key_file(*sealed, password) == bad_message);
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("wrong magic")
   {
@@ -111,11 +123,15 @@ TEST_CASE("key files reject the wrong password and malformed data")
     CHECK(open_key_file(*sealed, password) == bad_message);
   }
 
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("unknown format")
   {
     (*sealed)[4] = std::byte{2};
     CHECK(open_key_file(*sealed, password) == bad_message);
   }
+
+  // -----------------------------------------------------------------------------------------------
 
   SECTION("zero passes")
   {
@@ -124,4 +140,4 @@ TEST_CASE("key files reject the wrong password and malformed data")
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

@@ -9,29 +9,37 @@ module;
 
 module epm.update;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
   auto parse_component(std::string_view text, int& value) noexcept -> bool
   {
-    if (text.empty() || text.size() > 4 || (text.size() > 1 && text.front() == '0'))
+    if (text.empty())
     {
       return false;
     }
 
-    if (text.front() < '0' || text.front() > '9')
+    const auto size = text.size();
+    if (size > 4)
     {
       return false;
     }
 
-    const auto* end = text.data() + text.size();
-    const auto result = std::from_chars(text.data(), end, value);
+    const auto first = text.front();
+    if ((size > 1 && first == '0') || first < '0' || first > '9')
+    {
+      return false;
+    }
+
+    const auto* data = text.data();
+    const auto* end = data + size;
+    const auto result = std::from_chars(data, end, value);
     return result.ec == std::errc{} && result.ptr == end;
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::update::parse_version(std::string_view text) noexcept -> std::expected<Version, std::errc>
 {
@@ -61,4 +69,4 @@ auto epm::update::parse_version(std::string_view text) noexcept -> std::expected
   return version;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

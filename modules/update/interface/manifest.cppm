@@ -14,7 +14,7 @@ export module epm.update:manifest;
 import epm.crypto;
 import :release;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 export namespace epm::update
 {
@@ -55,11 +55,13 @@ export namespace epm::update
     [[nodiscard]] auto parse_manifest(std::string_view text, bool allow_loopback = false)
         -> std::expected<Manifest, std::errc>;
 
-    [[nodiscard]] auto check(std::span<const std::byte> manifest, std::span<const std::byte> signature,
-                             std::span<const std::byte, epm::crypto::sign_public_size> public_key, Version current,
+    [[nodiscard]] auto check(std::span<const std::byte> manifest,
+                             std::span<const std::byte> signature,
+                             std::span<const std::byte, epm::crypto::sign_public_size> public_key,
+                             Version current,
                              Platform platform, bool allow_loopback = false)
         -> std::expected<std::optional<Update>, std::errc>;
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

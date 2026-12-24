@@ -1,16 +1,1 @@
-apps/epm-sign/source/main.cpp
-modules/crypto/interface/aead.cppm
-modules/crypto/interface/kdf.cppm
-modules/crypto/interface/random.cppm
-modules/crypto/interface/secret_text.cppm
-modules/crypto/interface/sign.cppm
 modules/update/interface/key_file.cppm
-modules/update/interface/manifest.cppm
-modules/update/interface/release.cppm
-modules/update/source/key_file.cpp
-modules/update/source/manifest.cpp
-modules/update/source/release.cpp
-modules/update/tests/check_test.cpp
-modules/update/tests/key_file_test.cpp
-modules/update/tests/manifest_test.cpp
-modules/update/tests/version_test.cpp
