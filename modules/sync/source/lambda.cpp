@@ -49,7 +49,10 @@ try
     }
   }
 
-  request.body = event.value("body", std::string{});
+  if (const auto body = event.find("body"); body != event.end() && !body->is_null())
+  {
+    request.body = body->get<std::string>();
+  }
   if (event.value("isBase64Encoded", false))
   {
     const auto decoded = epm::crypto::from_base64(request.body);

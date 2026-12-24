@@ -64,6 +64,22 @@ TEST_CASE("sync Lambda event decodes base64 as exact body bytes")
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+TEST_CASE("sync Lambda event accepts a null body")
+{
+  const auto request = sync::request_from_event(R"({
+    "rawPath": "/v1/vault",
+    "headers": {},
+    "body": null,
+    "isBase64Encoded": false,
+    "requestContext": {"http": {"method": "GET"}}
+  })",
+                                                7);
+  REQUIRE(request.has_value());
+  CHECK(request->body.empty());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 TEST_CASE("sync Lambda rejects malformed events")
 {
   std::string_view event = "{";
