@@ -15,13 +15,16 @@ epm_module(sync
     interface/protocol.cppm
     interface/store.cppm
     interface/server.cppm
+    interface/lambda.cppm
   SOURCES
     source/protocol.cpp
     source/memory_store.cpp
     source/server.cpp
+    source/lambda.cpp
   TESTS
     tests/protocol_test.cpp
-    tests/server_test.cpp)
+    tests/server_test.cpp
+    tests/lambda_test.cpp)
 target_link_libraries(epm_sync PUBLIC epm::crypto)
 target_link_libraries(epm_sync PRIVATE $<BUILD_LOCAL_INTERFACE:nlohmann_json::nlohmann_json>)
 if(TARGET epm_sync_tests)
