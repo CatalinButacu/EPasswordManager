@@ -74,7 +74,7 @@ This comes before autofill step 2. Each step ends with its proof.
 | 1 | Windows installer: per user, no admin, vault kept on uninstall (CPack + Inno Setup) | install, start, uninstall of a test build | done |
 | 2 | Release script builds the installer and its checksum | `scripts/ci.ps1` | done |
 | 3 | One signed manifest with URL, SHA-256 and size for each platform; (`scripts/make-manifest.ps1`) | unit tests | done; a tag build does not yet fail without the key |
-| 4 | Windows self-update: download, check, install silently, restart | test build 0.1.0 becomes 0.1.1; wrong hash, wrong signature and older version are refused | built; unit tests and silent restart pass; no full run yet |
+| 4 | Windows self-update: download, check, install silently, restart | test build 0.1.0 becomes 0.1.1; wrong hash, wrong signature and older version are refused | done: full run 0.1.0 to 0.1.1 on 2026-12-24; older, wrong signature and wrong hash refused |
 | 5 | Android release APK (owner keystore) and in-app update through `PackageInstaller` | the same on the emulator | |
 
 - NSIS (design 01) is replaced by Inno Setup, because CPack's NSIS script asks for administrator rights.
