@@ -44,6 +44,7 @@ jobs:
           name: EPasswordManager-windows-x64
           path: |
             out/package/*.zip
+            out/package/*.exe
             out/package/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

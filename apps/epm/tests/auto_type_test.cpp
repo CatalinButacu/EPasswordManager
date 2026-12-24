@@ -39,7 +39,13 @@ TEST_CASE("type_credentials types username, tab, password and enter into a windo
   HWND edit =
       CreateWindowExW(0, L"EDIT", L"", style, 100, 100, 400, 200, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
   REQUIRE(edit != nullptr);
+  SetForegroundWindow(edit);
   pump_messages(300);
+  if (GetForegroundWindow() != edit)
+  {
+    DestroyWindow(edit);
+    SKIP("the test window cannot get keyboard focus");
+  }
 
   QString password = QStringLiteral("p@ss-");
   password += QChar{0x00E9};

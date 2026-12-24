@@ -28,7 +28,7 @@ target_link_libraries(epm_app_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network
 
 qt_add_executable(epm_app source/main.cpp)
 set_source_files_properties(source/main.cpp PROPERTIES COMPILE_DEFINITIONS
-  "EPM_UPDATE_PUBLIC_KEY=\"${EPM_UPDATE_PUBLIC_KEY}\";EPM_APP_VERSION=\"${CMAKE_PROJECT_VERSION}\"")
+  "EPM_UPDATE_PUBLIC_KEY=\"${EPM_UPDATE_PUBLIC_KEY}\";EPM_APP_VERSION=\"${CMAKE_PROJECT_VERSION}\";EPM_APP_NAME=\"${EPM_INSTALL_NAME}\"")
 set_target_properties(epm_app PROPERTIES OUTPUT_NAME EPasswordManager WIN32_EXECUTABLE ON)
 if(ANDROID)
   set_target_properties(epm_app PROPERTIES

@@ -64,3 +64,21 @@ Why: the update channel is the biggest attack target of a password manager. A si
 
 - https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int) (checked)
 - https://developer.android.com/reference/androidx/work/PeriodicWorkRequest (checked)
+
+## 6. Installers first, then self-update (owner, 2026-12-24)
+
+This comes before autofill step 2. Each step ends with its proof.
+
+| # | Step | Proof | State |
+| - | ---- | ----- | ----- |
+| 1 | Windows installer: per user, no admin, vault kept on uninstall (CPack + Inno Setup) | install, start, uninstall of a test build | done |
+| 2 | Release script builds the installer and its checksum | `scripts/ci.ps1` | done |
+| 3 | One signed manifest with URL, SHA-256 and size for each platform; a release build fails without the public key | unit tests | |
+| 4 | Windows self-update: download, check, install silently, restart | test build 0.1.0 becomes 0.1.1; wrong hash, wrong signature and older version are refused | |
+| 5 | Android release APK (owner keystore) and in-app update through `PackageInstaller` | the same on the emulator | |
+
+- NSIS (design 01) is replaced by Inno Setup, because CPack's NSIS script asks for administrator rights.
+- `-DEPM_TEST_PROFILE=ON` builds a separate test product with its own vault folder and installer id.
+- The installer does not install a browser extension. Chrome-based browsers allow that only from their store.
+- Owner only: the Ed25519 update key and the Android release keystore, both backed up outside the repo.
+

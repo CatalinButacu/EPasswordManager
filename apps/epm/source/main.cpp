@@ -52,8 +52,8 @@ namespace
 auto main(int argc, char* argv[]) -> int
 {
   QGuiApplication application{argc, argv};
-  QGuiApplication::setApplicationName(QStringLiteral("EPasswordManager"));
-  QGuiApplication::setOrganizationName(QStringLiteral("EPasswordManager"));
+  QGuiApplication::setApplicationName(QStringLiteral(EPM_APP_NAME));
+  QGuiApplication::setOrganizationName(QStringLiteral(EPM_APP_NAME));
   QQuickStyle::setStyle(QStringLiteral("Basic"));
 
   QString vaultPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
