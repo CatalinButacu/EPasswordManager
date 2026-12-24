@@ -67,6 +67,22 @@ ApplicationWindow {
     }
   }
 
+  // The app locks and quits when the download ends, so nothing may be edited while it runs.
+  Dialog {
+    id: updateProgress
+    anchors.centerIn: parent
+    modal: true
+    closePolicy: Popup.NoAutoClose
+    visible: window.updates.busy
+    title: "Downloading the update"
+    width: Math.min(parent.width - 2 * Theme.space16, 420)
+
+    ProgressBar {
+      width: updateProgress.availableWidth
+      value: window.updates.progress
+    }
+  }
+
   Dialog {
     id: updateError
     anchors.centerIn: parent

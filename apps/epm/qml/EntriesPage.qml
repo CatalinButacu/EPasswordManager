@@ -277,9 +277,11 @@ Page {
             Layout.fillWidth: true
           }
 
-          ProgressBar {
-            visible: page.updates.busy
-            value: page.updates.progress
+          Label {
+            visible: page.updates.canInstall && page.editing
+            text: "Save or cancel your edit before you update."
+            color: Theme.muted
+            wrapMode: Text.Wrap
             Layout.fillWidth: true
           }
 
@@ -297,7 +299,7 @@ Page {
 
             AppButton {
               text: page.updates.canInstall ? "Update now" : "Download"
-              enabled: !page.updates.busy
+              enabled: !page.updates.busy && !(page.updates.canInstall && page.editing)
               onClicked: {
                 if (page.updates.canInstall)
                   page.updates.installUpdate()
