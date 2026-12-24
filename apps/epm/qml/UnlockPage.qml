@@ -6,14 +6,25 @@ Page {
   id: page
 
   required property var session
+  property bool suggested: false
+  property var backup: null
   signal unlocked()
 
+  function clearFields() {
+    password.clear()
+    confirm.clear()
+    page.suggested = false
+    page.backup = null
+  }
+
   function submit() {
+    if (!submitButton.enabled) {
+      return
+    }
     const ok = page.session.vaultExists
         ? page.session.open(password.text)
         : page.session.create(password.text, confirm.text)
-    password.clear()
-    confirm.clear()
+    page.clearFields()
     if (ok) {
       page.unlocked()
     }
@@ -108,6 +119,17 @@ Page {
           }
         }
 
+        Label {
+          id: masterHint
+
+          text: page.session.vaultExists ? "" : page.session.masterHint(password.text)
+          visible: text !== ""
+          color: Theme.warn
+          font.pixelSize: Theme.smallSize
+          wrapMode: Text.Wrap
+          Layout.fillWidth: true
+        }
+
         AppField {
           id: confirm
 
@@ -132,6 +154,32 @@ Page {
           }
         }
 
+        AppButton {
+          text: "Suggest a passphrase"
+          visible: !page.session.vaultExists
+          kind: "secondary"
+          Layout.fillWidth: true
+          onClicked: {
+            const phrase = page.session.suggestPassphrase()
+            password.text = phrase
+            confirm.text = phrase
+            showPassword.checked = true
+            showConfirm.checked = true
+            password.cursorPosition = 0
+            confirm.cursorPosition = 0
+            page.suggested = true
+          }
+        }
+
+        Label {
+          text: "Write this passphrase down. It cannot be recovered."
+          visible: !page.session.vaultExists && page.suggested
+          color: Theme.warn
+          font.pixelSize: Theme.smallSize
+          wrapMode: Text.Wrap
+          Layout.fillWidth: true
+        }
+
         Label {
           text: page.session.error
           visible: page.session.error.length > 0
@@ -141,7 +189,56 @@ Page {
         }
 
         AppButton {
+          text: "Restore the previous version"
+          kind: "secondary"
+          visible: page.session.vaultExists && page.session.backupExists && page.backup === null
+          Layout.fillWidth: true
+          onClicked: {
+            const info = page.session.backupInfo(password.text)
+            if (info.entries !== undefined) {
+              page.backup = info
+            }
+          }
+        }
+
+        ColumnLayout {
+          visible: page.session.vaultExists && page.backup !== null
+          Layout.fillWidth: true
+          spacing: Theme.space8
+
+          Label {
+            text: page.backup === null ? "" : "The backup has " + page.backup.entries + " entries, saved "
+                + page.backup.saved + ". Your current file is kept as a copy."
+            color: Theme.text
+            font.pixelSize: Theme.bodySize
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+          }
+
+          AppButton {
+            text: "Restore"
+            Layout.fillWidth: true
+            onClicked: {
+              if (page.session.restoreBackup(password.text)) {
+                page.clearFields()
+                page.unlocked()
+              }
+            }
+          }
+
+          AppButton {
+            text: "Cancel"
+            kind: "secondary"
+            Layout.fillWidth: true
+            onClicked: page.backup = null
+          }
+        }
+
+        AppButton {
+          id: submitButton
+
           text: page.session.vaultExists ? "Unlock" : "Create"
+          enabled: page.session.vaultExists || (masterHint.text === "" && password.text.length > 0)
           Layout.fillWidth: true
           onClicked: page.submit()
         }

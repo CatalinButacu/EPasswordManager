@@ -7,6 +7,7 @@ Page {
   id: page
 
   required property var session
+  required property var updates
   property bool wide: false
   property int selectedRow: -1
   property bool editing: false
@@ -198,9 +199,112 @@ Page {
         }
       }
 
-      RowLayout {
+      Card {
+        id: updateConsent
+
+        visible: page.updates.available && !page.updates.asked
         Layout.fillWidth: true
         Layout.topMargin: page.wide ? Theme.space16 : 0
+        Layout.leftMargin: Theme.space12
+        Layout.rightMargin: Theme.space12
+        implicitHeight: consentContent.implicitHeight + 2 * Theme.space12
+
+        ColumnLayout {
+          id: consentContent
+
+          anchors.fill: parent
+          anchors.margins: Theme.space12
+          spacing: Theme.space8
+
+          Label {
+            text: "Check for updates once a day?"
+            color: Theme.text
+            font.pixelSize: Theme.bodySize
+            font.weight: Font.DemiBold
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+          }
+
+          Label {
+            text: "The app contacts GitHub to read a signed version file. Nothing else is sent."
+            color: Theme.muted
+            font.pixelSize: Theme.smallSize
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+          }
+
+          Flow {
+            Layout.fillWidth: true
+            spacing: Theme.space8
+
+            AppButton {
+              text: "Yes"
+              onClicked: page.updates.setEnabled(true)
+            }
+
+            AppButton {
+              kind: "ghost"
+              text: "No"
+              onClicked: page.updates.setEnabled(false)
+            }
+          }
+        }
+      }
+
+      Card {
+        id: updateBanner
+
+        visible: page.updates.newVersion !== ""
+        Layout.fillWidth: true
+        Layout.topMargin: page.wide && !updateConsent.visible ? Theme.space16 : 0
+        Layout.leftMargin: Theme.space12
+        Layout.rightMargin: Theme.space12
+        implicitHeight: bannerContent.implicitHeight + 2 * Theme.space12
+
+        ColumnLayout {
+          id: bannerContent
+
+          anchors.fill: parent
+          anchors.margins: Theme.space12
+          spacing: Theme.space8
+
+          Label {
+            text: "Version " + page.updates.newVersion + " is available"
+            color: Theme.text
+            font.pixelSize: Theme.bodySize
+            font.weight: Font.DemiBold
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+          }
+
+          Flow {
+            Layout.fillWidth: true
+            spacing: Theme.space8
+
+            AppButton {
+              text: "Download"
+              onClicked: page.updates.openDownload()
+            }
+
+            AppButton {
+              visible: page.updates.notesUrl !== ""
+              kind: "secondary"
+              text: "Release notes"
+              onClicked: page.updates.openNotes()
+            }
+
+            AppButton {
+              kind: "ghost"
+              text: "Skip"
+              onClicked: page.updates.skip()
+            }
+          }
+        }
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: page.wide && !updateConsent.visible && !updateBanner.visible ? Theme.space16 : 0
         Layout.leftMargin: Theme.space12
         Layout.rightMargin: Theme.space12
         spacing: Theme.space8

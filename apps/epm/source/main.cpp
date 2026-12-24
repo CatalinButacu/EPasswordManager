@@ -1,12 +1,15 @@
 #include <epm/app/auto_type.hpp>
 #include <epm/app/session.hpp>
+#include <epm/app/update_checker.hpp>
 
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QNetworkAccessManager>
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QString>
 #include <QVariant>
@@ -70,9 +73,15 @@ auto main(int argc, char* argv[]) -> int
 
   epm::app::AutoType autoType{session};
 
+  QSettings settings;
+  QNetworkAccessManager network;
+  epm::app::UpdateChecker updates{settings, QStringLiteral(EPM_UPDATE_PUBLIC_KEY), QStringLiteral(EPM_APP_VERSION),
+                                  epm::app::UpdateChecker::networkFetch(network)};
+
   QQmlApplicationEngine engine;
   engine.setInitialProperties({{QStringLiteral("session"), QVariant::fromValue(&session)},
-                               {QStringLiteral("autoType"), QVariant::fromValue(&autoType)}});
+                               {QStringLiteral("autoType"), QVariant::fromValue(&autoType)},
+                               {QStringLiteral("updates"), QVariant::fromValue(&updates)}});
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &application, []() -> void { QCoreApplication::exit(1); },
       Qt::QueuedConnection);
@@ -81,6 +90,7 @@ auto main(int argc, char* argv[]) -> int
   if (!roots.isEmpty())
   {
     autoType.setWindow(qobject_cast<QWindow*>(roots.first()));
+    updates.start();
   }
   return QGuiApplication::exec();
 }

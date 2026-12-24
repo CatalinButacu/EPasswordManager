@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QClipboard>
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -92,6 +93,40 @@ namespace
       }
     }
   }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto backup_message(std::errc code) -> QString
+  {
+    switch (code)
+    {
+      case std::errc::bad_message:
+        return QStringLiteral("The password does not open the backup.");
+      case std::errc::no_such_file_or_directory:
+        return QStringLiteral("There is no backup.");
+      default:
+        return message(code);
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+
+  auto master_message(epm::health::MasterIssue issue) -> QString
+  {
+    switch (issue)
+    {
+      case epm::health::MasterIssue::too_short:
+        return QStringLiteral("Use at least 12 characters.");
+      case epm::health::MasterIssue::too_weak:
+        return QStringLiteral("Use a longer password, or mix letters, digits and symbols.");
+      case epm::health::MasterIssue::common:
+        return QStringLiteral("This password is too common. Choose another one.");
+      case epm::health::MasterIssue::none:
+        return {};
+    }
+    return {};
+  }
+
   // -------------------------------------------------------------------------------------------------------------------
 
   auto issue_name(epm::health::Issue issue) -> QString
@@ -160,6 +195,14 @@ auto Session::vaultExists() const -> bool
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+auto Session::backupExists() const -> bool
+{
+  const auto path = epm::vault::backup_path(vaultPath_.toStdWString());
+  return QFileInfo::exists(QString::fromStdWString(path.wstring()));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
 auto Session::error() const -> QString
 {
   return error_;
@@ -181,9 +224,11 @@ auto Session::create(const QString& password, const QString& confirm) -> bool
     setError(QStringLiteral("The two passwords differ."));
     return false;
   }
-  if (password.size() < 8)
+  const SecretText secret = to_secret(password);
+  const auto issue = epm::health::check_master(secret);
+  if (issue != epm::health::MasterIssue::none)
   {
-    setError(QStringLiteral("Use at least 8 characters."));
+    setError(master_message(issue));
     return false;
   }
 
@@ -191,7 +236,6 @@ auto Session::create(const QString& password, const QString& confirm) -> bool
   const QString folder = info.absolutePath();
   QDir{}.mkpath(folder);
 
-  const SecretText secret = to_secret(password);
   const std::filesystem::path path = vaultPath_.toStdWString();
   const epm::crypto::KdfCost cost{kdfPasses_, kdfMemoryKib_};
   auto file = epm::vault::VaultFile::create(path, bytes_of(secret), cost);
@@ -204,6 +248,29 @@ auto Session::create(const QString& password, const QString& confirm) -> bool
   state_->file.emplace(std::move(*file));
   afterUnlock();
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::masterHint(const QString& password) const -> QString
+{
+  if (password.isEmpty())
+  {
+    return {};
+  }
+  return master_message(epm::health::check_master(to_secret(password)));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::suggestPassphrase() const -> QString
+{
+  const auto phrase = epm::health::generate_passphrase();
+  if (!phrase)
+  {
+    return {};
+  }
+  return to_qstring(*phrase);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -222,6 +289,48 @@ auto Session::open(const QString& password) -> bool
   state_->file.emplace(std::move(*file));
   afterUnlock();
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::backupInfo(const QString& password) -> QVariantMap
+{
+  setError({});
+  const SecretText secret = to_secret(password);
+  const auto info = epm::vault::inspect_backup(vaultPath_.toStdWString(), bytes_of(secret));
+  if (!info)
+  {
+    setError(backup_message(info.error()));
+    return {};
+  }
+
+  const auto time = std::chrono::clock_cast<std::chrono::system_clock>(info->saved);
+  const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(time.time_since_epoch());
+  const auto saved = QDateTime::fromMSecsSinceEpoch(millis.count());
+  return {{QStringLiteral("entries"), static_cast<int>(info->entries)},
+          {QStringLiteral("saved"), saved.toString(QStringLiteral("yyyy-MM-dd HH:mm"))}};
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+auto Session::restoreBackup(const QString& password) -> bool
+{
+  setError({});
+  const SecretText secret = to_secret(password);
+  const auto stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")).toStdString();
+  const auto restored = epm::vault::restore_backup(vaultPath_.toStdWString(), bytes_of(secret), stamp);
+  if (!restored)
+  {
+    setError(backup_message(restored.error()));
+    return false;
+  }
+
+  const bool opened = open(password);
+  if (!opened)
+  {
+    emit vaultExistsChanged();
+  }
+  return opened;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -377,6 +486,7 @@ auto Session::afterUnlock() -> void
 
 auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next) -> bool
 {
+  const bool hadBackup = session.backupExists();
   const auto saved = file->save(std::move(next));
   if (!saved)
   {
@@ -385,6 +495,10 @@ auto Session::State::saveAndRefresh(Session& session, epm::vault::Vault next) ->
   }
   session.setError({});
   session.refresh();
+  if (hadBackup != session.backupExists())
+  {
+    emit session.vaultExistsChanged();
+  }
   return true;
 }
 

@@ -21,6 +21,7 @@ namespace epm::app
     Q_OBJECT
     Q_PROPERTY(bool unlocked READ unlocked NOTIFY unlockedChanged)
     Q_PROPERTY(bool vaultExists READ vaultExists NOTIFY vaultExistsChanged)
+    Q_PROPERTY(bool backupExists READ backupExists NOTIFY vaultExistsChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(epm::app::EntryModel* entries READ entries CONSTANT)
 
@@ -31,11 +32,16 @@ namespace epm::app
 
     [[nodiscard]] auto unlocked() const -> bool;
     [[nodiscard]] auto vaultExists() const -> bool;
+    [[nodiscard]] auto backupExists() const -> bool;
     [[nodiscard]] auto error() const -> QString;
     [[nodiscard]] auto entries() const -> EntryModel*;
 
     Q_INVOKABLE bool create(const QString& password, const QString& confirm);
+    Q_INVOKABLE QString masterHint(const QString& password) const;
+    Q_INVOKABLE QString suggestPassphrase() const;
     Q_INVOKABLE bool open(const QString& password);
+    Q_INVOKABLE QVariantMap backupInfo(const QString& password);
+    Q_INVOKABLE bool restoreBackup(const QString& password);
     Q_INVOKABLE void lock();
     Q_INVOKABLE QVariantMap entry(int row) const;
     Q_INVOKABLE bool saveEntry(int row, const QString& title, const QString& username, const QString& url,

@@ -15,6 +15,7 @@ TextField {
   selectionColor: Theme.accent
   selectedTextColor: "white"
   font.pixelSize: Theme.inputSize
+  verticalAlignment: TextInput.AlignVCenter
 
   background: Rectangle {
     radius: Theme.controlRadius
