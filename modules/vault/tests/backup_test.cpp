@@ -138,7 +138,7 @@ TEST_CASE("inspecting the vault backup reports its live entries and write time")
   const auto info = inspect_backup(test.path, test.password);
   REQUIRE(info.has_value());
   CHECK(info->entries == 2);
-  CHECK(info->saved == std::filesystem::last_write_time(test.backup));
+  CHECK((info->saved == std::filesystem::last_write_time(test.backup)));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

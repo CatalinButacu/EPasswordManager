@@ -5,13 +5,21 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(EpmModules)
 include(CTest)
 
+# C++ modules must be built and imported with the same thread flag. libsodium adds it on Android.
+if(ANDROID)
+  add_compile_options(-pthread)
+endif()
+
 epm_add_module(contracts 0.1)
 epm_add_module(crypto 0.1)
 epm_add_module(vault 0.1)
 epm_add_module(health 0.1)
 epm_add_module(update 0.1)
 epm_add_module(sync 0.1)
-add_subdirectory(apps/epm-sign)
+# The signing tool is for the release machine, not for phones or tablets.
+if(NOT ANDROID AND NOT IOS)
+  add_subdirectory(apps/epm-sign)
+endif()
 
 option(EPM_BUILD_SYNC_SERVER "Build the Linux AWS Lambda sync server" OFF)
 if(EPM_BUILD_SYNC_SERVER AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
