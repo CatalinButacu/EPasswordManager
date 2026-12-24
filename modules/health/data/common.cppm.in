@@ -1,0 +1,13 @@
+module;
+
+#include <array>
+#include <string_view>
+
+module epm.health:common;
+
+namespace epm::health::detail
+{
+  inline constexpr std::array<std::string_view, @common_count@> common_passwords{
+@common_entries@
+  };
+}

@@ -18,19 +18,38 @@ string(APPEND words "\n")
 string(REGEX REPLACE "[1-6]+\t([a-z-]+)\r?\n" "\"\\1\",\n" words "${words}")
 configure_file(data/wordlist.cppm.in ${PROJECT_BINARY_DIR}/generated/wordlist.cppm @ONLY)
 
+set(common_file ${CMAKE_CURRENT_LIST_DIR}/data/common_passwords.txt)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${common_file})
+file(SHA256 ${common_file} common_hash)
+if(NOT common_hash STREQUAL "68782d6a4a19a4768d5f15dd66bd534e7a33055cc755411e33f16d18c50fdcce")
+  message(FATAL_ERROR "SecLists common password list changed: ${common_hash}")
+endif()
+file(STRINGS ${common_file} common_passwords)
+list(FILTER common_passwords INCLUDE REGEX "^[a-z0-9]+$")
+list(SORT common_passwords)
+list(REMOVE_DUPLICATES common_passwords)
+list(LENGTH common_passwords common_count)
+list(TRANSFORM common_passwords REPLACE "^(.+)$" "    \"\\1\",")
+string(JOIN "\n" common_entries ${common_passwords})
+configure_file(data/common.cppm.in ${PROJECT_BINARY_DIR}/generated/common.cppm @ONLY)
+
 epm_module(health
   MODULES
     interface/health.cppm
     interface/generator.cppm
+    interface/master.cppm
     interface/passphrase.cppm
     interface/report.cppm
     ${PROJECT_BINARY_DIR}/generated/wordlist.cppm
+    ${PROJECT_BINARY_DIR}/generated/common.cppm
   SOURCES
     source/generator.cpp
+    source/master.cpp
     source/passphrase.cpp
     source/report.cpp
   TESTS
     tests/generator_test.cpp
+    tests/master_test.cpp
     tests/passphrase_test.cpp
     tests/report_test.cpp)
 target_link_libraries(epm_health PUBLIC epm::vault)
