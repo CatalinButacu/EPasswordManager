@@ -54,3 +54,28 @@ Why: exact matching is the main anti-phishing protection a password manager give
 - https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging (checked)
 - https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/ (checked, cost to verify)
 - Public Suffix List: https://publicsuffix.org/ (to verify)
+
+## 7. Brave, iPad and the order of work (2026-12-24)
+
+The owner uses Brave on Windows, Android and iPad. Order: Windows first.
+
+- Windows: one Chromium extension for Brave, Chrome and Edge, loaded unpacked in developer mode (free).
+- Android: the Autofill service of section 3. That Brave uses it is **not confirmed**. Test it before any promise.
+- iPad: extensions do not apply. It needs an AutoFill Credential Provider extension, and Apple allows that entitlement only with a **paid** developer account. This breaks the "free only" rule, so it waits for an owner decision.
+- That Brave on iPad offers third-party AutoFill is **not confirmed**. The thread found is from 2020 and 2021.
+
+Windows steps, each with its proof:
+
+1. Website matching by registrable domain. Proof: unit tests with lookalike domains.
+2. Native Messaging host, talking only to the app of the current user, limited to our extension id. Proof: tests with a wrong sender and a locked app.
+3. Extension: fill a login. Proof: a local test page in Brave.
+4. Extension: offer to save a new login. Proof: the same test page.
+
+To verify: the registry key Brave reads for Native Messaging hosts.
+
+Sources (opened 2026-12-24):
+
+- https://developer.apple.com/forums/thread/655154 (paid account needed)
+- https://community.brave.app/t/autofill-passwords-integration-in-ios-missing/182859 (old)
+- https://android-developers.googleblog.com/2025/02/chrome-3p-autofill-services-update.html (Chrome 135+, does not name Brave)
+
