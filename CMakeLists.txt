@@ -13,6 +13,11 @@ epm_add_module(update 0.1)
 epm_add_module(sync 0.1)
 add_subdirectory(apps/epm-sign)
 
+option(EPM_BUILD_SYNC_SERVER "Build the Linux AWS Lambda sync server" OFF)
+if(EPM_BUILD_SYNC_SERVER AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_subdirectory(apps/epm-sync-server)
+endif()
+
 option(EPM_BUILD_APP "Build the Qt app" ON)
 if(EPM_BUILD_APP)
   add_subdirectory(apps/epm)

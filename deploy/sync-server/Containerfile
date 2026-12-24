@@ -1,0 +1,23 @@
+FROM docker.io/library/gcc:16.2-trixie
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git zip unzip tar curl ca-certificates pkg-config autoconf autoconf-archive automake libtool make patch python3 libcurl4-openssl-dev libssl-dev zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN set -eu; \
+    case "$(uname -m)" in \
+      x86_64) cmake_arch=x86_64; ninja_arch=linux ;; \
+      aarch64) cmake_arch=aarch64; ninja_arch=linux-aarch64 ;; \
+      *) exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/Kitware/CMake/releases/download/v4.2.3/cmake-4.2.3-linux-${cmake_arch}.tar.gz" -o /tmp/cmake.tar.gz; \
+    tar -xzf /tmp/cmake.tar.gz -C /usr/local --strip-components=1; \
+    curl -fsSL "https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-${ninja_arch}.zip" -o /tmp/ninja.zip; \
+    unzip /tmp/ninja.zip -d /usr/local/bin; \
+    rm /tmp/cmake.tar.gz /tmp/ninja.zip
+
+RUN git clone https://github.com/microsoft/vcpkg.git /opt/vcpkg \
+    && /opt/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+
+ENV VCPKG_ROOT=/opt/vcpkg
+ENV CC=gcc CXX=g++

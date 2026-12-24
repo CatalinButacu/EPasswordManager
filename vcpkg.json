@@ -6,5 +6,18 @@
     "catch2",
     "nlohmann-json"
   ],
-  "builtin-baseline": "d07e37a8b507a250a09696253b41e1a82df0240e"
+  "builtin-baseline": "d07e37a8b507a250a09696253b41e1a82df0240e",
+  "features": {
+    "sync-server": {
+      "description": "Build the Linux AWS Lambda sync server",
+      "dependencies": [
+        "aws-lambda-cpp",
+        {
+          "name": "aws-sdk-cpp",
+          "default-features": false,
+          "features": ["dynamodb"]
+        }
+      ]
+    }
+  }
 }

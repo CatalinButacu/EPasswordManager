@@ -1,0 +1,20 @@
+find_package(AWSSDK CONFIG REQUIRED COMPONENTS dynamodb)
+find_package(aws-lambda-runtime CONFIG REQUIRED)
+
+add_library(epm_dynamo_store STATIC source/dynamo_store.cpp)
+target_include_directories(epm_dynamo_store PUBLIC source)
+target_link_libraries(epm_dynamo_store PUBLIC epm::sync ${AWSSDK_LINK_LIBRARIES})
+
+add_executable(epm-sync-server source/main.cpp)
+target_link_libraries(epm-sync-server PRIVATE epm_dynamo_store AWS::aws-lambda-runtime)
+aws_lambda_package_target(epm-sync-server)
+add_custom_target(epm-sync-server-zip ALL)
+add_dependencies(epm-sync-server-zip aws-lambda-package-epm-sync-server)
+
+if(BUILD_TESTING)
+  find_package(Catch2 3 CONFIG REQUIRED)
+  include(Catch)
+  add_executable(epm_dynamo_store_tests tests/dynamo_store_test.cpp)
+  target_link_libraries(epm_dynamo_store_tests PRIVATE epm_dynamo_store Catch2::Catch2WithMain)
+  catch_discover_tests(epm_dynamo_store_tests TEST_PREFIX "dynamo_store.")
+endif()

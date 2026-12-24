@@ -137,6 +137,25 @@
       }
     },
     {
+      "name": "linux-sync-server",
+      "displayName": "Linux Sync Server",
+      "inherits": ["base", "release"],
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "binaryDir": "${sourceDir}/build/linux-sync-server",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "EPM_BUILD_APP": "OFF",
+        "EPM_BUILD_SYNC_SERVER": "ON",
+        "VCPKG_MANIFEST_FEATURES": "sync-server",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
       "name": "android-debug",
       "displayName": "Android Debug (untested)",
       "inherits": [
@@ -229,6 +248,10 @@
       "configurePreset": "windows-gcc"
     },
     {
+      "name": "linux-sync-server",
+      "configurePreset": "linux-sync-server"
+    },
+    {
       "name": "android-debug",
       "configurePreset": "android-debug"
     },
@@ -277,6 +300,13 @@
     {
       "name": "windows-gcc",
       "configurePreset": "windows-gcc",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-sync-server",
+      "configurePreset": "linux-sync-server",
       "output": {
         "outputOnFailure": true
       }

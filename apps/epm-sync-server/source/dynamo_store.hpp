@@ -1,0 +1,41 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <aws/dynamodb/DynamoDBClient.h>
+
+import epm.sync;
+
+namespace epm::sync
+{
+  class DynamoStore final : public Store
+  {
+  public:
+    DynamoStore();
+    explicit DynamoStore(std::string_view table);
+
+    [[nodiscard]] static auto client_configuration() -> Aws::DynamoDB::DynamoDBClientConfiguration;
+
+    [[nodiscard]] auto count_new_account(std::int64_t day, std::uint32_t limit) -> bool override;
+    [[nodiscard]] auto add_device(const DeviceRecord& device) -> bool override;
+    [[nodiscard]] auto find_device(std::string_view account, std::string_view device)
+        -> std::optional<DeviceRecord> override;
+    auto save_device(const DeviceRecord& device) -> void override;
+    [[nodiscard]] auto list_devices(std::string_view account) -> std::vector<DeviceRecord> override;
+    [[nodiscard]] auto remove_device(std::string_view account, std::string_view device) -> bool override;
+    [[nodiscard]] auto load_vault(std::string_view account) -> std::optional<VaultRecord> override;
+    [[nodiscard]] auto store_vault(std::string_view account, std::uint64_t base, std::string blob)
+        -> std::optional<std::uint64_t> override;
+    auto add_pairing(std::string_view code_hash, std::string_view account, std::int64_t expires) -> void override;
+    [[nodiscard]] auto take_pairing(std::string_view code_hash, std::int64_t now)
+        -> std::optional<std::string> override;
+
+  private:
+    Aws::String table_;
+    Aws::DynamoDB::DynamoDBClient client_;
+  };
+}
