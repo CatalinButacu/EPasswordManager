@@ -12,14 +12,15 @@ using epm::crypto::SecretText;
 using epm::health::generate_password;
 using epm::health::PasswordRules;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 static_assert(epm::health::is_valid(PasswordRules{}));
-static_assert(!epm::health::is_valid(PasswordRules{.lower = false, .upper = false, .digits = false, .symbols = false}));
+static_assert(!epm::health::is_valid(PasswordRules{
+    .lower = false, .upper = false, .digits = false, .symbols = false}));
 static_assert(!epm::health::is_valid(PasswordRules{.length = 3}));
 static_assert(epm::health::set_count(PasswordRules{.symbols = false}) == 3);
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -33,7 +34,7 @@ namespace
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("default password has 20 characters from every set")
 {
@@ -46,7 +47,7 @@ TEST_CASE("default password has 20 characters from every set")
   CHECK(contains_any(*password, epm::health::symbol_characters));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("password uses only the chosen sets")
 {
@@ -62,7 +63,7 @@ TEST_CASE("password uses only the chosen sets")
   CHECK(std::ranges::all_of(*password, is_digit));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("two passwords differ")
 {
@@ -73,7 +74,7 @@ TEST_CASE("two passwords differ")
   CHECK(*first != *second);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("invalid rules are rejected")
 {
@@ -81,4 +82,4 @@ TEST_CASE("invalid rules are rejected")
   CHECK(generate_password(PasswordRules{.length = 2}) == invalid_argument);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

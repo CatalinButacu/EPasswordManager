@@ -39,13 +39,17 @@ using epm::vault::VaultFile;
 using epm::vault::detail::put;
 using epm::vault::detail::Reader;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
-  auto header_bytes(KdfCost cost, std::span<const std::byte> salt) -> std::vector<std::byte>
+  using ByteView = std::span<const std::byte>;
+  using FileBytes = std::vector<std::byte>;
+  using VaultFileResult = std::expected<VaultFile, std::errc>;
+
+  auto header_bytes(KdfCost cost, ByteView salt) -> FileBytes
   {
-    std::vector<std::byte> out;
+    FileBytes out;
     out.insert(out.end(), epm::vault::file_magic.begin(), epm::vault::file_magic.end());
     put(out, epm::vault::file_format);
     put(out, cost.passes);
@@ -54,7 +58,58 @@ namespace
     return out;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  struct ParsedHeader
+  {
+    KdfCost cost;
+    ByteView salt;
+  };
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto parse_header(ByteView bytes) -> std::expected<ParsedHeader, std::errc>
+  {
+    using namespace epm::vault;
+
+    if (bytes.size() < header_size)
+    {
+      return std::unexpected(std::errc::bad_message);
+    }
+
+    Reader reader{bytes.first(header_size)};
+    const auto magic = reader.take(file_magic.size());
+    const auto format = reader.get<std::uint16_t>();
+    const auto passes = reader.get<std::uint32_t>();
+    const auto memory_kib = reader.get<std::uint32_t>();
+    const auto salt = reader.take(epm::crypto::salt_size);
+    if (!magic || !format || !passes || !memory_kib || !salt)
+    {
+      return std::unexpected(std::errc::bad_message);
+    }
+
+    if (!std::ranges::equal(*magic, file_magic))
+    {
+      return std::unexpected(std::errc::bad_message);
+    }
+    if (*format != file_format)
+    {
+      return std::unexpected(std::errc::not_supported);
+    }
+
+    if (*passes > max_kdf_passes || *memory_kib > max_kdf_memory_kib)
+    {
+      return std::unexpected(std::errc::bad_message);
+    }
+    const KdfCost cost{*passes, *memory_kib};
+    if (!epm::crypto::is_valid(cost))
+    {
+      return std::unexpected(std::errc::bad_message);
+    }
+    return ParsedHeader{cost, *salt};
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
   auto read_file(const std::filesystem::path& path) -> std::expected<std::vector<char>, std::errc>
   {
@@ -63,10 +118,11 @@ namespace
     {
       return std::unexpected(std::errc::no_such_file_or_directory);
     }
-    return std::vector<char>{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    using FileIterator = std::istreambuf_iterator<char>;
+    return std::vector<char>{FileIterator{file}, FileIterator{}};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   struct FileCloser
   {
@@ -76,109 +132,140 @@ namespace
     }
   };
 
-  // -------------------------------------------------------------------------------------------------------------------
+  using FileStream = std::unique_ptr<std::FILE, FileCloser>;
 
-  auto write_file(const std::filesystem::path& path, std::span<const std::byte> header,
-                  std::span<const std::byte> sealed) -> std::expected<void, std::errc>
+  // -----------------------------------------------------------------------------------------------
+
+  auto write_bytes(std::FILE* stream, ByteView bytes) -> bool
+  {
+    const auto size = bytes.size();
+    return std::fwrite(bytes.data(), 1, size, stream) == size;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto flush_and_sync(std::FILE* stream) -> bool
+  {
+    if (std::fflush(stream) != 0)
+    {
+      return false;
+    }
+
+#if defined(_WIN32)
+    const auto descriptor = _fileno(stream);
+    return _commit(descriptor) == 0;
+#else
+    const auto descriptor = fileno(stream);
+    return fsync(descriptor) == 0;
+#endif
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto write_and_close(FileStream& file, ByteView header, ByteView sealed) -> bool
+  {
+    auto* stream = file.get();
+    if (!write_bytes(stream, header))
+    {
+      return false;
+    }
+    if (!write_bytes(stream, sealed))
+    {
+      return false;
+    }
+    if (!flush_and_sync(stream))
+    {
+      return false;
+    }
+    return std::fclose(file.release()) == 0;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto back_up_existing(const std::filesystem::path& path) -> bool
+  {
+    std::error_code error;
+    const auto exists = std::filesystem::exists(path, error);
+    if (error)
+    {
+      return false;
+    }
+    if (!exists)
+    {
+      return true;
+    }
+
+    auto backup = path;
+    backup += ".bak";
+    return std::filesystem::copy_file(path, backup,
+                                      std::filesystem::copy_options::overwrite_existing, error);
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto replace_file(const std::filesystem::path& temporary, const std::filesystem::path& path)
+      -> bool
+  {
+#if defined(_WIN32)
+    return MoveFileExW(temporary.c_str(), path.c_str(),
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    std::error_code error;
+    std::filesystem::rename(temporary, path, error);
+    return !error;
+#endif
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto discard_temporary(FileStream& file, const std::filesystem::path& temporary)
+      -> std::unexpected<std::errc>
+  {
+    file.reset();
+    std::error_code ignored;
+    std::filesystem::remove(temporary, ignored);
+    return std::unexpected(std::errc::io_error);
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto write_file(const std::filesystem::path& path, ByteView header, ByteView sealed)
+      -> std::expected<void, std::errc>
   {
     auto temporary = path;
     temporary += ".tmp";
     const auto* temporary_name = temporary.c_str();
 #if defined(_WIN32)
-    std::unique_ptr<std::FILE, FileCloser> file{_wfopen(temporary_name, L"wb")};
+    FileStream file{_wfopen(temporary_name, L"wb")};
 #else
-    std::unique_ptr<std::FILE, FileCloser> file{std::fopen(temporary_name, "wb")};
+    FileStream file{std::fopen(temporary_name, "wb")};
 #endif
-    const auto fail = [&file, &temporary]() -> std::expected<void, std::errc>
-    {
-      file.reset();
-      std::error_code ignored;
-      std::filesystem::remove(temporary, ignored);
-      return std::unexpected(std::errc::io_error);
-    };
     if (!file)
     {
-      return fail();
+      return discard_temporary(file, temporary);
     }
 
-    auto* stream = file.get();
-    const auto* header_data = header.data();
-    const auto header_size = header.size();
-    const auto header_written = std::fwrite(header_data, 1, header_size, stream);
-    if (header_written != header_size)
+    if (!write_and_close(file, header, sealed))
     {
-      return fail();
-    }
-    const auto* sealed_data = sealed.data();
-    const auto sealed_size = sealed.size();
-    const auto sealed_written = std::fwrite(sealed_data, 1, sealed_size, stream);
-    if (sealed_written != sealed_size)
-    {
-      return fail();
-    }
-    const auto flushed = std::fflush(stream);
-    if (flushed != 0)
-    {
-      return fail();
-    }
-#if defined(_WIN32)
-    const auto descriptor = _fileno(stream);
-    const auto synced = _commit(descriptor);
-#else
-    const auto descriptor = fileno(stream);
-    const auto synced = fsync(descriptor);
-#endif
-    if (synced != 0)
-    {
-      return fail();
-    }
-    auto* closing = file.release();
-    const auto closed = std::fclose(closing);
-    if (closed != 0)
-    {
-      return fail();
+      return discard_temporary(file, temporary);
     }
 
-    std::error_code error;
-    const auto exists = std::filesystem::exists(path, error);
-    if (error)
+    if (!back_up_existing(path))
     {
-      return fail();
+      return discard_temporary(file, temporary);
     }
-    if (exists)
+    if (!replace_file(temporary, path))
     {
-      auto backup = path;
-      backup += ".bak";
-      const auto copied =
-          std::filesystem::copy_file(path, backup, std::filesystem::copy_options::overwrite_existing, error);
-      if (!copied)
-      {
-        return fail();
-      }
+      return discard_temporary(file, temporary);
     }
-
-#if defined(_WIN32)
-    const auto* path_name = path.c_str();
-    const auto moved = MoveFileExW(temporary_name, path_name, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
-    if (!moved)
-    {
-      return fail();
-    }
-#else
-    std::filesystem::rename(temporary, path, error);
-    if (error)
-    {
-      return fail();
-    }
-#endif
     return {};
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto VaultFile::create(std::filesystem::path path, std::span<const std::byte> password, KdfCost cost)
-    -> std::expected<VaultFile, std::errc>
+auto VaultFile::create(std::filesystem::path path, ByteView password, KdfCost cost)
+    -> VaultFileResult
 {
   std::error_code error;
   if (std::filesystem::exists(path, error))
@@ -210,10 +297,9 @@ auto VaultFile::create(std::filesystem::path path, std::span<const std::byte> pa
   return file;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto VaultFile::open(std::filesystem::path path, std::span<const std::byte> password)
-    -> std::expected<VaultFile, std::errc>
+auto VaultFile::open(std::filesystem::path path, ByteView password) -> VaultFileResult
 {
   const auto data = read_file(path);
   if (!data)
@@ -224,49 +310,21 @@ auto VaultFile::open(std::filesystem::path path, std::span<const std::byte> pass
   return open_blob(std::move(path), password, std::as_bytes(std::span{*data}));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto VaultFile::open_blob(std::filesystem::path path, std::span<const std::byte> password,
-                          std::span<const std::byte> bytes) -> std::expected<VaultFile, std::errc>
+auto VaultFile::open_blob(std::filesystem::path path, ByteView password, ByteView bytes)
+    -> VaultFileResult
 {
-  if (bytes.size() < header_size)
+  const auto header = parse_header(bytes);
+  if (!header)
   {
-    return std::unexpected(std::errc::bad_message);
-  }
-
-  const auto header = bytes.first(header_size);
-  Reader reader{header};
-  const auto magic = reader.take(file_magic.size());
-  const auto format = reader.get<std::uint16_t>();
-  const auto passes = reader.get<std::uint32_t>();
-  const auto memory_kib = reader.get<std::uint32_t>();
-  const auto salt = reader.take(epm::crypto::salt_size);
-  if (!magic || !format || !passes || !memory_kib || !salt)
-  {
-    return std::unexpected(std::errc::bad_message);
-  }
-  if (!std::ranges::equal(*magic, file_magic))
-  {
-    return std::unexpected(std::errc::bad_message);
-  }
-  if (*format != file_format)
-  {
-    return std::unexpected(std::errc::not_supported);
-  }
-  if (*passes > max_kdf_passes || *memory_kib > max_kdf_memory_kib)
-  {
-    return std::unexpected(std::errc::bad_message);
-  }
-  const KdfCost cost{*passes, *memory_kib};
-  if (!epm::crypto::is_valid(cost))
-  {
-    return std::unexpected(std::errc::bad_message);
+    return std::unexpected(header.error());
   }
 
   VaultFile file;
   file.path_ = std::move(path);
-  file.cost_ = cost;
-  std::ranges::copy(*salt, file.salt_.begin());
+  file.cost_ = header->cost;
+  std::ranges::copy(header->salt, file.salt_.begin());
 
   auto key = epm::crypto::derive_key(password, file.salt_, file.cost_);
   if (!key)
@@ -285,7 +343,7 @@ auto VaultFile::open_blob(std::filesystem::path path, std::span<const std::byte>
   return file;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto VaultFile::save(Vault next) -> std::expected<void, std::errc>
 {
@@ -294,26 +352,27 @@ auto VaultFile::save(Vault next) -> std::expected<void, std::errc>
   {
     return std::unexpected(blob.error());
   }
-  const std::span<const std::byte> bytes{*blob};
+  const ByteView bytes{*blob};
   const auto saved = write_file(path_, bytes.first(header_size), bytes.subspan(header_size));
   if (!saved)
   {
     return std::unexpected(saved.error());
   }
+
   vault_ = std::move(next);
   return {};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto VaultFile::vault() const noexcept -> const Vault&
 {
   return vault_;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto VaultFile::encrypted_blob(const Vault& vault) const -> std::expected<std::vector<std::byte>, std::errc>
+auto VaultFile::encrypted_blob(const Vault& vault) const -> std::expected<FileBytes, std::errc>
 {
   auto header = header_bytes(cost_, salt_);
   const auto body = epm::vault::encode(vault.entries());
@@ -326,12 +385,13 @@ auto VaultFile::encrypted_blob(const Vault& vault) const -> std::expected<std::v
   return header;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto VaultFile::decrypt_blob(std::span<const std::byte> blob) const -> std::expected<Vault, std::errc>
+auto VaultFile::decrypt_blob(ByteView blob) const -> std::expected<Vault, std::errc>
 {
   const auto header = header_bytes(cost_, salt_);
-  if (blob.size() < header_size || !std::ranges::equal(blob.first(header_size), header))
+  const auto size = blob.size();
+  if (size < header_size || !std::ranges::equal(blob.first(header_size), header))
   {
     return std::unexpected(std::errc::bad_message);
   }
@@ -340,6 +400,7 @@ auto VaultFile::decrypt_blob(std::span<const std::byte> blob) const -> std::expe
   {
     return std::unexpected(plain.error());
   }
+
   auto entries = epm::vault::decode(plain->bytes());
   if (!entries)
   {
@@ -348,7 +409,7 @@ auto VaultFile::decrypt_blob(std::span<const std::byte> blob) const -> std::expe
   return Vault{std::move(*entries)};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto VaultFile::derive_subkey(std::span<const char, 8> context) const
     -> std::expected<epm::crypto::SecretBuffer, std::errc>
@@ -356,4 +417,4 @@ auto VaultFile::derive_subkey(std::span<const char, 8> context) const
   return epm::crypto::derive_subkey(key_.bytes(), context);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

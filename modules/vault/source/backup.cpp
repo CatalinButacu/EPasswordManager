@@ -6,23 +6,29 @@ module;
 #include <span>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 module epm.vault;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
+  using BackupPathResult = std::expected<std::filesystem::path, std::errc>;
+
   auto file_error(const std::error_code& error) -> std::errc
   {
     const auto condition = error.default_error_condition();
-    return condition.category() == std::generic_category() ? static_cast<std::errc>(condition.value())
-                                                           : std::errc::io_error;
+    const auto& category = condition.category();
+    const auto& generic_category = std::generic_category();
+    return category == generic_category ? static_cast<std::errc>(condition.value())
+                                        : std::errc::io_error;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto path_status(const std::filesystem::path& path) -> std::expected<std::filesystem::file_status, std::errc>
+  auto path_status(const std::filesystem::path& path)
+      -> std::expected<std::filesystem::file_status, std::errc>
   {
     std::error_code error;
     const auto status = std::filesystem::symlink_status(path, error);
@@ -32,9 +38,69 @@ namespace
     }
     return status;
   }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto move_aside(const std::filesystem::path& vault, std::string_view stamp) -> BackupPathResult
+  {
+    auto replaced = vault;
+    replaced += ".replaced-";
+    replaced += stamp;
+
+    const auto status = path_status(replaced);
+    if (!status)
+    {
+      return std::unexpected(status.error());
+    }
+    if (std::filesystem::exists(*status))
+    {
+      return std::unexpected(std::errc::file_exists);
+    }
+
+    std::error_code error;
+    std::filesystem::rename(vault, replaced, error);
+    if (error)
+    {
+      return std::unexpected(file_error(error));
+    }
+    return replaced;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto copy_backup(const std::filesystem::path& backup, const std::filesystem::path& vault,
+                   const std::filesystem::path& replaced, std::span<const std::byte> password)
+      -> std::expected<void, std::errc>
+  {
+    std::error_code error;
+    const auto copied = std::filesystem::copy_file(backup, vault, error);
+    if (!copied)
+    {
+      if (!replaced.empty())
+      {
+        std::error_code ignored;
+        std::filesystem::rename(replaced, vault, ignored);
+      }
+      return std::unexpected(error ? file_error(error) : std::errc::io_error);
+    }
+
+    if (const auto restored = epm::vault::VaultFile::open(vault, password); !restored)
+    {
+      if (replaced.empty())
+      {
+        std::filesystem::remove(vault, error);
+      }
+      else
+      {
+        std::filesystem::rename(replaced, vault, error);
+      }
+      return std::unexpected(restored.error());
+    }
+    return {};
+  }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::vault::backup_path(const std::filesystem::path& vault) -> std::filesystem::path
 {
@@ -43,9 +109,10 @@ auto epm::vault::backup_path(const std::filesystem::path& vault) -> std::filesys
   return backup;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto epm::vault::inspect_backup(const std::filesystem::path& vault, std::span<const std::byte> password)
+auto epm::vault::inspect_backup(const std::filesystem::path& vault,
+                                std::span<const std::byte> password)
     -> std::expected<BackupInfo, std::errc>
 {
   const auto backup = backup_path(vault);
@@ -62,7 +129,9 @@ auto epm::vault::inspect_backup(const std::filesystem::path& vault, std::span<co
   {
     return std::unexpected(file_error(error));
   }
-  for (const auto& entry : opened->vault().entries())
+
+  const auto& opened_vault = opened->vault();
+  for (const auto& entry : opened_vault.entries())
   {
     if (!entry.deleted)
     {
@@ -72,10 +141,11 @@ auto epm::vault::inspect_backup(const std::filesystem::path& vault, std::span<co
   return info;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto epm::vault::restore_backup(const std::filesystem::path& vault, std::span<const std::byte> password,
-                                std::string_view stamp) -> std::expected<std::filesystem::path, std::errc>
+auto epm::vault::restore_backup(const std::filesystem::path& vault,
+                                std::span<const std::byte> password,
+                                std::string_view stamp) -> BackupPathResult
 {
   const auto backup = backup_path(vault);
   if (const auto opened = VaultFile::open(backup, password); !opened)
@@ -93,53 +163,23 @@ auto epm::vault::restore_backup(const std::filesystem::path& vault, std::span<co
     return std::unexpected(std::errc::is_a_directory);
   }
 
-  std::error_code error;
   std::filesystem::path replaced;
   if (std::filesystem::exists(*status))
   {
-    replaced = vault;
-    replaced += ".replaced-";
-    replaced += stamp;
-    const auto replaced_status = path_status(replaced);
-    if (!replaced_status)
+    auto moved = move_aside(vault, stamp);
+    if (!moved)
     {
-      return std::unexpected(replaced_status.error());
+      return std::unexpected(moved.error());
     }
-    if (std::filesystem::exists(*replaced_status))
-    {
-      return std::unexpected(std::errc::file_exists);
-    }
-    std::filesystem::rename(vault, replaced, error);
-    if (error)
-    {
-      return std::unexpected(file_error(error));
-    }
+    replaced = std::move(*moved);
   }
 
-  const auto copied = std::filesystem::copy_file(backup, vault, error);
+  const auto copied = copy_backup(backup, vault, replaced, password);
   if (!copied)
   {
-    if (!replaced.empty())
-    {
-      std::error_code ignored;
-      std::filesystem::rename(replaced, vault, ignored);
-    }
-    return std::unexpected(error ? file_error(error) : std::errc::io_error);
-  }
-
-  if (const auto restored = VaultFile::open(vault, password); !restored)
-  {
-    if (replaced.empty())
-    {
-      std::filesystem::remove(vault, error);
-    }
-    else
-    {
-      std::filesystem::rename(replaced, vault, error);
-    }
-    return std::unexpected(restored.error());
+    return std::unexpected(copied.error());
   }
   return replaced;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

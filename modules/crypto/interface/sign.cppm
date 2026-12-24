@@ -13,7 +13,7 @@ export module epm.crypto:sign;
 
 import :secret_buffer;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 export namespace epm::crypto
 {
@@ -31,13 +31,16 @@ export namespace epm::crypto
 
     [[nodiscard]] auto make_sign_keys() noexcept -> std::expected<SignKeys, std::errc>;
 
-    [[nodiscard]] auto sign(std::span<const std::byte> secret, std::span<const std::byte> message) noexcept
-        -> std::expected<std::array<std::byte, signature_size>, std::errc> EPM_PRE(secret.size() == sign_secret_size);
+    [[nodiscard]] auto sign(std::span<const std::byte> secret,
+                            std::span<const std::byte> message) noexcept
+        -> std::expected<std::array<std::byte, signature_size>, std::errc> EPM_PRE(
+            secret.size() == sign_secret_size);
 
     [[nodiscard]] auto verify(std::span<const std::byte, sign_public_size> public_key,
                               std::span<const std::byte> message,
-                              std::span<const std::byte, signature_size> signature) noexcept -> bool;
+                              std::span<const std::byte, signature_size> signature) noexcept
+        -> bool;
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

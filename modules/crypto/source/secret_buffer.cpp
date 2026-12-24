@@ -9,19 +9,17 @@ module;
 
 module epm.crypto;
 
-using epm::crypto::SecretBuffer;
-using epm::crypto::SodiumFree;
+// -------------------------------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------------------------------------------------
-
-auto SodiumFree::operator()(std::byte* data) const noexcept -> void
+auto epm::crypto::SodiumFree::operator()(std::byte* data) const noexcept -> void
 {
   sodium_free(data);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto SecretBuffer::allocate(std::size_t size) noexcept -> std::expected<SecretBuffer, std::errc>
+auto epm::crypto::SecretBuffer::allocate(std::size_t size) noexcept
+    -> std::expected<SecretBuffer, std::errc>
 {
   if (sodium_init() < 0)
   {
@@ -46,4 +44,4 @@ auto SecretBuffer::allocate(std::size_t size) noexcept -> std::expected<SecretBu
   return buffer;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

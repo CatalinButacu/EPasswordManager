@@ -15,7 +15,7 @@ import epm.crypto;
 using epm::crypto::SecretText;
 using epm::health::PasswordRules;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -25,7 +25,7 @@ namespace
     return index.transform([set](std::uint32_t value) -> char { return set[value]; });
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto chosen_sets(PasswordRules rules) -> std::vector<std::string_view>
   {
@@ -38,6 +38,7 @@ namespace
     {
       sets.push_back(epm::health::upper_letters);
     }
+
     if (rules.digits)
     {
       sets.push_back(epm::health::digit_characters);
@@ -49,7 +50,20 @@ namespace
     return sets;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  auto append_random(SecretText& password, std::string_view set) -> std::expected<void, std::errc>
+  {
+    const auto character = pick(set);
+    if (!character)
+    {
+      return std::unexpected(character.error());
+    }
+    password.push_back(*character);
+    return {};
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
   auto shuffle(SecretText& text) noexcept -> std::expected<void, std::errc>
   {
@@ -66,7 +80,7 @@ namespace
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::health::generate_password(PasswordRules rules) -> std::expected<SecretText, std::errc>
 {
@@ -86,21 +100,18 @@ auto epm::health::generate_password(PasswordRules rules) -> std::expected<Secret
   password.reserve(rules.length);
   for (const std::string_view set : sets)
   {
-    const auto character = pick(set);
-    if (!character)
+    if (const auto appended = append_random(password, set); !appended)
     {
-      return std::unexpected(character.error());
+      return std::unexpected(appended.error());
     }
-    password.push_back(*character);
   }
+
   while (password.size() < rules.length)
   {
-    const auto character = pick(alphabet);
-    if (!character)
+    if (const auto appended = append_random(password, alphabet); !appended)
     {
-      return std::unexpected(character.error());
+      return std::unexpected(appended.error());
     }
-    password.push_back(*character);
   }
 
   const auto shuffled = shuffle(password);
@@ -111,4 +122,4 @@ auto epm::health::generate_password(PasswordRules rules) -> std::expected<Secret
   return password;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

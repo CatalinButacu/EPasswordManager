@@ -11,7 +11,7 @@ export module epm.crypto:secret_text;
 
 import :concepts;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 export namespace epm::crypto
 {
@@ -22,7 +22,8 @@ export namespace epm::crypto
     template <WipeableRange R>
     auto wipe(R& range) noexcept -> void
     {
-      wipe(std::ranges::data(range), std::ranges::size(range) * sizeof(std::ranges::range_value_t<R>));
+      wipe(std::ranges::data(range),
+           std::ranges::size(range) * sizeof(std::ranges::range_value_t<R>));
     }
 
     template <Wipeable T>
@@ -39,7 +40,7 @@ export namespace epm::crypto
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 template <epm::crypto::Wipeable T>
 auto epm::crypto::WipingAllocator<T>::deallocate(T* data, std::size_t count) noexcept -> void
@@ -48,4 +49,4 @@ auto epm::crypto::WipingAllocator<T>::deallocate(T* data, std::size_t count) noe
   std::allocator<T>::deallocate(data, count);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

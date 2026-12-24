@@ -23,7 +23,7 @@ using epm::vault::restore_backup;
 using epm::vault::Vault;
 using epm::vault::VaultFile;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -35,13 +35,15 @@ namespace
     return std::as_bytes(std::span{text.data(), text.size()});
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto fresh_folder() -> std::filesystem::path
   {
     std::array<std::byte, 12> random{};
-    REQUIRE(epm::crypto::fill_random(random).has_value());
+    const auto filled = epm::crypto::fill_random(random);
+    REQUIRE(filled.has_value());
     std::string name = "epm-backup-test-";
+
     for (const auto value : random)
     {
       name += static_cast<char>('a' + (static_cast<unsigned>(value) % 26));
@@ -51,10 +53,16 @@ namespace
     return folder;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   struct BackupTest
   {
+    BackupTest() = default;
+    BackupTest(const BackupTest&) = delete;
+    BackupTest(BackupTest&&) = delete;
+    auto operator=(const BackupTest&) -> BackupTest& = delete;
+    auto operator=(BackupTest&&) -> BackupTest& = delete;
+
     std::filesystem::path folder = fresh_folder();
     std::filesystem::path path = folder / "vault.epmv";
     std::filesystem::path backup = folder / "vault.epmv.bak";
@@ -68,29 +76,43 @@ namespace
     }
   };
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
+
+  auto add_deleted_entry(Vault& vault) -> void
+  {
+    const auto removed = vault.add(Entry{.title = "Old entry"});
+    REQUIRE(removed.has_value());
+    const auto deleted = vault.remove(*removed);
+    REQUIRE(deleted.has_value());
+  }
+
+  // -----------------------------------------------------------------------------------------------
 
   auto save_versions(const BackupTest& test, bool include_deleted = false) -> void
   {
     auto file = VaultFile::create(test.path, test.password, fast_cost);
     REQUIRE(file.has_value());
     Vault vault;
-    REQUIRE(vault.add(Entry{.title = "Bank"}).has_value());
-    REQUIRE(vault.add(Entry{.title = "Mail"}).has_value());
+    const auto bank = vault.add(Entry{.title = "Bank"});
+    REQUIRE(bank.has_value());
+    const auto mail = vault.add(Entry{.title = "Mail"});
+    REQUIRE(mail.has_value());
+
     if (include_deleted)
     {
-      const auto removed = vault.add(Entry{.title = "Old entry"});
-      REQUIRE(removed.has_value());
-      REQUIRE(vault.remove(*removed).has_value());
+      add_deleted_entry(vault);
     }
-    REQUIRE(file->save(std::move(vault)).has_value());
+    const auto saved = file->save(std::move(vault));
+    REQUIRE(saved.has_value());
 
     Vault next = file->vault();
-    REQUIRE(next.add(Entry{.title = "New entry"}).has_value());
-    REQUIRE(file->save(std::move(next)).has_value());
+    const auto added = next.add(Entry{.title = "New entry"});
+    REQUIRE(added.has_value());
+    const auto updated = file->save(std::move(next));
+    REQUIRE(updated.has_value());
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto read_bytes(const std::filesystem::path& path) -> std::string
   {
@@ -99,7 +121,7 @@ namespace
     return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto write_bytes(const std::filesystem::path& path, std::string_view bytes) -> void
   {
@@ -110,16 +132,20 @@ namespace
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("inspecting a missing vault backup reports a missing file")
 {
   const BackupTest test;
-  REQUIRE(VaultFile::create(test.path, test.password, fast_cost).has_value());
-  CHECK(inspect_backup(test.path, test.password) == std::unexpected(std::errc::no_such_file_or_directory));
+  {
+    const auto created = VaultFile::create(test.path, test.password, fast_cost);
+    REQUIRE(created.has_value());
+  }
+  const auto info = inspect_backup(test.path, test.password);
+  CHECK(info == std::unexpected(std::errc::no_such_file_or_directory));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("inspecting the vault backup reports its live entries and write time")
 {
@@ -128,6 +154,9 @@ TEST_CASE("inspecting the vault backup reports its live entries and write time")
   SECTION("only live entries")
   {
   }
+
+  // -----------------------------------------------------------------------------------------------
+
   SECTION("with a deleted entry")
   {
     include_deleted = true;
@@ -141,7 +170,7 @@ TEST_CASE("inspecting the vault backup reports its live entries and write time")
   CHECK((info->saved == std::filesystem::last_write_time(test.backup)));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("the wrong backup password leaves both vault files untouched")
 {
@@ -153,14 +182,16 @@ TEST_CASE("the wrong backup password leaves both vault files untouched")
   const auto opened = VaultFile::open(test.backup, wrong);
   REQUIRE_FALSE(opened.has_value());
 
-  CHECK(inspect_backup(test.path, wrong) == std::unexpected(opened.error()));
-  CHECK(restore_backup(test.path, wrong, stamp) == std::unexpected(opened.error()));
+  const auto info = inspect_backup(test.path, wrong);
+  CHECK(info == std::unexpected(opened.error()));
+  const auto result = restore_backup(test.path, wrong, stamp);
+  CHECK(result == std::unexpected(opened.error()));
   CHECK(read_bytes(test.path) == vault_bytes);
   CHECK(read_bytes(test.backup) == backup_bytes);
   CHECK_FALSE(std::filesystem::exists(test.replaced));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("restoring a vault backup keeps the backup and preserves a damaged vault")
 {
@@ -178,13 +209,14 @@ TEST_CASE("restoring a vault backup keeps the backup and preserves a damaged vau
 
   const auto opened = VaultFile::open(test.path, test.password);
   REQUIRE(opened.has_value());
-  const auto entries = opened->vault().entries();
+  const auto& vault = opened->vault();
+  const auto entries = vault.entries();
   REQUIRE(entries.size() == 2);
   CHECK(entries[0].title == "Bank");
   CHECK(entries[1].title == "Mail");
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("restoring a missing vault does not create a replaced file")
 {
@@ -201,7 +233,7 @@ TEST_CASE("restoring a missing vault does not create a replaced file")
   CHECK(read_bytes(test.backup) == backup_bytes);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("restoring a vault backup refuses to overwrite an existing replaced file")
 {
@@ -212,10 +244,11 @@ TEST_CASE("restoring a vault backup refuses to overwrite an existing replaced fi
   constexpr std::string_view previous = "previous replacement";
   write_bytes(test.replaced, previous);
 
-  CHECK(restore_backup(test.path, test.password, stamp) == std::unexpected(std::errc::file_exists));
+  const auto result = restore_backup(test.path, test.password, stamp);
+  CHECK(result == std::unexpected(std::errc::file_exists));
   CHECK(read_bytes(test.path) == vault_bytes);
   CHECK(read_bytes(test.backup) == backup_bytes);
   CHECK(read_bytes(test.replaced) == previous);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

@@ -9,14 +9,15 @@ using epm::vault::Entry;
 using epm::vault::host_of;
 using epm::vault::match_window;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 static_assert(host_of("https://www.bank.com/login?x=1") == "bank.com");
 static_assert(host_of("http://mail.example.org:8080/inbox") == "mail.example.org");
 static_assert(host_of("bank.com") == "bank.com");
-static_assert(host_of("").empty());
+constexpr auto empty_host = host_of("");
+static_assert(empty_host.empty());
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("window title matches entry title or host, ignoring case")
 {
@@ -33,10 +34,11 @@ TEST_CASE("window title matches entry title or host, ignoring case")
   REQUIRE(bank.size() == 1);
   CHECK(bank.front()->title == "Bank");
 
-  CHECK(match_window(entries, "Notepad").empty());
+  const auto unmatched = match_window(entries, "Notepad");
+  CHECK(unmatched.empty());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("several entries can match and deleted ones never do")
 {
@@ -49,4 +51,4 @@ TEST_CASE("several entries can match and deleted ones never do")
   CHECK(found.size() == 2);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

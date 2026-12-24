@@ -19,7 +19,7 @@ using epm::vault::Entry;
 using epm::vault::Vault;
 using epm::vault::VaultFile;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -30,20 +30,22 @@ namespace
     return std::as_bytes(std::span{text.data(), text.size()});
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto secret(std::string_view text) -> epm::crypto::SecretText
   {
     return {text.begin(), text.end()};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto fresh_path() -> std::filesystem::path
   {
     std::array<std::byte, 8> random{};
-    REQUIRE(epm::crypto::fill_random(random).has_value());
+    const auto filled = epm::crypto::fill_random(random);
+    REQUIRE(filled.has_value());
     std::string name = "epm-test-";
+
     for (const std::byte value : random)
     {
       name += static_cast<char>('a' + (static_cast<unsigned>(value) % 26));
@@ -52,7 +54,7 @@ namespace
     return directory / (name + ".epmv");
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto backup_path(std::filesystem::path path) -> std::filesystem::path
   {
@@ -60,7 +62,7 @@ namespace
     return path;
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto flip_byte(const std::filesystem::path& path, std::streamoff offset) -> void
   {
@@ -72,7 +74,7 @@ namespace
     file.put(static_cast<char>(value ^ 1));
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto saved_vault(const std::filesystem::path& path) -> void
   {
@@ -83,11 +85,24 @@ namespace
     REQUIRE(bank.has_value());
     const auto mail = vault.add(Entry{.title = "Mail", .notes = secret("pin")});
     REQUIRE(mail.has_value());
-    REQUIRE(file->save(std::move(vault)).has_value());
+
+    const auto saved = file->save(std::move(vault));
+    REQUIRE(saved.has_value());
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto zero_cost_field(const std::filesystem::path& path, std::streamoff offset) -> void
+  {
+    std::fstream file{path, std::ios::binary | std::ios::in | std::ios::out};
+    file.seekp(offset);
+    file.write("\0\0\0\0", 4);
+    file.close();
+    REQUIRE(file.good());
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("save then open with the same password restores all entries")
 {
@@ -96,19 +111,23 @@ TEST_CASE("save then open with the same password restores all entries")
 
   auto opened = VaultFile::open(path, as_bytes("master"));
   REQUIRE(opened.has_value());
-  const auto entries = opened->vault().entries();
+  const auto& vault = opened->vault();
+  const auto entries = vault.entries();
   REQUIRE(entries.size() == 2);
+
   CHECK(entries[0].title == "Bank");
   CHECK(entries[0].password == secret("pw"));
   CHECK(entries[1].notes == secret("pin"));
-  CHECK(opened->vault().search("mail").size() == 1);
+  const auto& searchable = opened->vault();
+  const auto found = searchable.search("mail");
+  CHECK(found.size() == 1);
 
   std::filesystem::remove(path);
   const auto backup = backup_path(path);
   std::filesystem::remove(backup);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("failed save keeps the old entries in memory")
 {
@@ -132,12 +151,13 @@ TEST_CASE("failed save keeps the old entries in memory")
   REQUIRE(mail.has_value());
   const auto failed = file->save(std::move(next));
   CHECK(failed == std::unexpected(std::errc::io_error));
+
   const auto& current = file->vault();
   const auto entries = current.entries();
   CHECK(entries.size() == 1);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("save keeps the previous file as backup")
 {
@@ -175,7 +195,7 @@ TEST_CASE("save keeps the previous file as backup")
   std::filesystem::remove(backup);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("wrong password and changed bytes fail")
 {
@@ -198,36 +218,31 @@ TEST_CASE("wrong password and changed bytes fail")
   CHECK(VaultFile::open(path, as_bytes("master")) == bad_message);
   flip_byte(path, 0);
 
-  CHECK(VaultFile::open(path, as_bytes("master")).has_value());
+  {
+    const auto opened = VaultFile::open(path, as_bytes("master"));
+    CHECK(opened.has_value());
+  }
   std::filesystem::remove(path);
   const auto backup = backup_path(path);
   std::filesystem::remove(backup);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("too low cost in the header is rejected")
 {
   const auto path = fresh_path();
   const auto password = as_bytes("master");
   const auto bad_message = std::unexpected(std::errc::bad_message);
-  const auto zero_cost_field = [&path](std::streamoff offset) -> void
-  {
-    std::fstream file{path, std::ios::binary | std::ios::in | std::ios::out};
-    file.seekp(offset);
-    file.write("\0\0\0\0", 4);
-    file.close();
-    REQUIRE(file.good());
-  };
 
   saved_vault(path);
-  zero_cost_field(6);
+  zero_cost_field(path, 6);
   const auto invalid_passes = VaultFile::open(path, password);
   CHECK(invalid_passes == bad_message);
 
   std::filesystem::remove(path);
   saved_vault(path);
-  zero_cost_field(10);
+  zero_cost_field(path, 10);
   const auto invalid_memory = VaultFile::open(path, password);
   CHECK(invalid_memory == bad_message);
 
@@ -236,7 +251,7 @@ TEST_CASE("too low cost in the header is rejected")
   std::filesystem::remove(backup);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("create refuses an existing file and open needs a file")
 {
@@ -252,4 +267,4 @@ TEST_CASE("create refuses an existing file and open needs a file")
   std::filesystem::remove(backup);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

@@ -14,7 +14,7 @@ export module epm.crypto:kdf;
 
 import :secret_buffer;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 export namespace epm::crypto
 {
@@ -31,25 +31,27 @@ export namespace epm::crypto
     };
 
     [[nodiscard]] constexpr auto is_valid(KdfCost cost) noexcept -> bool;
-    [[nodiscard]] consteval auto make_kdf_cost(std::uint32_t passes, std::uint32_t memory_kib) -> KdfCost;
+    [[nodiscard]] consteval auto make_kdf_cost(std::uint32_t passes, std::uint32_t memory_kib)
+        -> KdfCost;
 
-    [[nodiscard]] auto derive_key(std::span<const std::byte> password, std::span<const std::byte, salt_size> salt,
-                                  KdfCost cost) noexcept
+    [[nodiscard]] auto derive_key(std::span<const std::byte> password,
+                                  std::span<const std::byte, salt_size> salt, KdfCost cost) noexcept
         -> std::expected<SecretBuffer, std::errc> EPM_PRE(is_valid(cost));
 
-    [[nodiscard]] auto derive_subkey(std::span<const std::byte> key, std::span<const char, 8> context) noexcept
+    [[nodiscard]] auto derive_subkey(std::span<const std::byte> key,
+                                     std::span<const char, 8> context) noexcept
         -> std::expected<SecretBuffer, std::errc>;
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 constexpr auto epm::crypto::is_valid(KdfCost cost) noexcept -> bool
 {
   return cost.passes >= kdf_min_passes && cost.memory_kib >= kdf_min_memory_kib;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 consteval auto epm::crypto::make_kdf_cost(std::uint32_t passes, std::uint32_t memory_kib) -> KdfCost
 {
@@ -61,7 +63,7 @@ consteval auto epm::crypto::make_kdf_cost(std::uint32_t passes, std::uint32_t me
   return cost;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 export namespace epm::crypto
 {
@@ -73,4 +75,4 @@ export namespace epm::crypto
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

@@ -18,18 +18,23 @@ static_assert(epm::crypto::sign_public_size == crypto_sign_PUBLICKEYBYTES);
 static_assert(epm::crypto::sign_secret_size == crypto_sign_SECRETKEYBYTES);
 static_assert(epm::crypto::signature_size == crypto_sign_BYTES);
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
   auto message_data(std::span<const std::byte> message) noexcept -> const unsigned char*
   {
     static constexpr unsigned char empty = 0;
-    return message.empty() ? &empty : reinterpret_cast<const unsigned char*>(message.data());
+    if (message.empty())
+    {
+      return &empty;
+    }
+
+    return reinterpret_cast<const unsigned char*>(message.data());
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::crypto::make_sign_keys() noexcept -> std::expected<SignKeys, std::errc>
 {
@@ -56,9 +61,10 @@ auto epm::crypto::make_sign_keys() noexcept -> std::expected<SignKeys, std::errc
   return keys;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto epm::crypto::sign(std::span<const std::byte> secret, std::span<const std::byte> message) noexcept
+auto epm::crypto::sign(std::span<const std::byte> secret,
+                       std::span<const std::byte> message) noexcept
     -> std::expected<std::array<std::byte, signature_size>, std::errc>
 {
   EPM_ASSERT(secret.size() == sign_secret_size);
@@ -69,9 +75,9 @@ auto epm::crypto::sign(std::span<const std::byte> secret, std::span<const std::b
   }
 
   std::array<std::byte, signature_size> signature;
-  const int result =
-      crypto_sign_detached(reinterpret_cast<unsigned char*>(signature.data()), nullptr, message_data(message),
-                           message.size(), reinterpret_cast<const unsigned char*>(secret.data()));
+  const int result = crypto_sign_detached(reinterpret_cast<unsigned char*>(signature.data()),
+                                          nullptr, message_data(message), message.size(),
+                                          reinterpret_cast<const unsigned char*>(secret.data()));
   if (result != 0)
   {
     return std::unexpected(std::errc::state_not_recoverable);
@@ -80,9 +86,10 @@ auto epm::crypto::sign(std::span<const std::byte> secret, std::span<const std::b
   return signature;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto epm::crypto::verify(std::span<const std::byte, sign_public_size> public_key, std::span<const std::byte> message,
+auto epm::crypto::verify(std::span<const std::byte, sign_public_size> public_key,
+                         std::span<const std::byte> message,
                          std::span<const std::byte, signature_size> signature) noexcept -> bool
 {
   if (sodium_init() < 0)
@@ -90,10 +97,10 @@ auto epm::crypto::verify(std::span<const std::byte, sign_public_size> public_key
     return false;
   }
 
-  const int result =
-      crypto_sign_verify_detached(reinterpret_cast<const unsigned char*>(signature.data()), message_data(message),
-                                  message.size(), reinterpret_cast<const unsigned char*>(public_key.data()));
+  const int result = crypto_sign_verify_detached(
+      reinterpret_cast<const unsigned char*>(signature.data()), message_data(message),
+      message.size(), reinterpret_cast<const unsigned char*>(public_key.data()));
   return result == 0;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

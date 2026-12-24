@@ -17,7 +17,7 @@ using epm::vault::Entry;
 using epm::vault::EntryId;
 using epm::vault::Timestamp;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -28,14 +28,15 @@ namespace
     return {text.begin(), text.end()};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
-  auto entry(std::byte id, std::string_view password, std::chrono::days age = std::chrono::days{1}) -> Entry
+  auto entry(std::byte id, std::string_view password, std::chrono::days age = std::chrono::days{1})
+      -> Entry
   {
     return Entry{.id = EntryId{id}, .password = secret(password), .changed = now - age};
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto has(std::span<const Finding> findings, std::byte id, Issue issue) -> bool
   {
@@ -47,7 +48,7 @@ namespace
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("estimate_bits grows with length and character sets")
 {
@@ -60,7 +61,7 @@ TEST_CASE("estimate_bits grows with length and character sets")
   CHECK(long_lower < mixed);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("report finds weak reused and old passwords")
 {
@@ -81,14 +82,15 @@ TEST_CASE("report finds weak reused and old passwords")
   CHECK_FALSE(has(findings, std::byte{2}, Issue::old));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("deleted entries are ignored")
 {
   std::vector<Entry> entries;
   entries.push_back(entry(std::byte{1}, "short"));
   entries.back().deleted = true;
-  CHECK(epm::health::check(entries, now).empty());
+  const auto findings = epm::health::check(entries, now);
+  CHECK(findings.empty());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

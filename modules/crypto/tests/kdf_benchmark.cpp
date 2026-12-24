@@ -11,11 +11,11 @@ import epm.crypto;
 
 using epm::crypto::KdfCost;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
-  void measure(std::string_view name, KdfCost cost)
+  auto measure(std::string_view name, KdfCost cost) -> void
   {
     constexpr std::string_view password = "correct horse battery staple";
     const std::array<std::byte, epm::crypto::salt_size> salt{};
@@ -25,9 +25,11 @@ namespace
     for (int run = 0; run < runs; ++run)
     {
       const auto start = std::chrono::steady_clock::now();
-      auto key = epm::crypto::derive_key(std::as_bytes(std::span{password.data(), password.size()}), salt, cost);
-      const auto elapsed =
-          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+      auto key = epm::crypto::derive_key(std::as_bytes(std::span{password.data(), password.size()}),
+                                         salt, cost);
+      const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - start);
+
       if (!key)
       {
         std::println("{}: failed", name);
@@ -35,12 +37,13 @@ namespace
       }
       best = std::min(best, elapsed);
     }
-    std::println("{:12} passes={} memory={} MiB  best of {}: {} ms", name, cost.passes, cost.memory_kib / 1024, runs,
-                 best.count());
+
+    std::println("{:12} passes={} memory={} MiB  best of {}: {} ms", name, cost.passes,
+                 cost.memory_kib / 1024, runs, best.count());
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto main() -> int
 {
@@ -51,4 +54,4 @@ auto main() -> int
   measure("moderate", epm::crypto::kdf_moderate);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

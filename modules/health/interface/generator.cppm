@@ -9,7 +9,7 @@ export module epm.health:generator;
 
 import epm.crypto;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 export namespace epm::health
 {
@@ -32,11 +32,12 @@ export namespace epm::health
 
     [[nodiscard]] constexpr auto set_count(PasswordRules rules) noexcept -> std::uint32_t;
     [[nodiscard]] constexpr auto is_valid(PasswordRules rules) noexcept -> bool;
-    [[nodiscard]] auto generate_password(PasswordRules rules = {}) -> std::expected<epm::crypto::SecretText, std::errc>;
+    [[nodiscard]] auto generate_password(PasswordRules rules = {})
+        -> std::expected<epm::crypto::SecretText, std::errc>;
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 constexpr auto epm::health::set_count(PasswordRules rules) noexcept -> std::uint32_t
 {
@@ -44,7 +45,7 @@ constexpr auto epm::health::set_count(PasswordRules rules) noexcept -> std::uint
          std::uint32_t{rules.symbols};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 constexpr auto epm::health::is_valid(PasswordRules rules) noexcept -> bool
 {
@@ -52,4 +53,4 @@ constexpr auto epm::health::is_valid(PasswordRules rules) noexcept -> bool
   return sets > 0 && rules.length >= sets && rules.length <= max_password_length;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

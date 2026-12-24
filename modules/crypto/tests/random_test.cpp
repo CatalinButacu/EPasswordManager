@@ -10,14 +10,16 @@ import epm.crypto;
 using epm::crypto::fill_random;
 using epm::crypto::random_index;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("fill_random gives different values")
 {
   std::array<std::byte, 32> first{};
   std::array<std::byte, 32> second{};
-  REQUIRE(fill_random(first).has_value());
-  REQUIRE(fill_random(second).has_value());
+  const auto filled_first = fill_random(first);
+  REQUIRE(filled_first.has_value());
+  const auto filled_second = fill_random(second);
+  REQUIRE(filled_second.has_value());
 
   const auto is_set = [](std::byte b) -> bool
   {
@@ -27,14 +29,15 @@ TEST_CASE("fill_random gives different values")
   CHECK(first != second);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("fill_random accepts empty output")
 {
-  CHECK(fill_random(std::span<std::byte>{}).has_value());
+  const auto filled = fill_random(std::span<std::byte>{});
+  CHECK(filled.has_value());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("random_index stays below the upper bound")
 {
@@ -46,4 +49,4 @@ TEST_CASE("random_index stays below the upper bound")
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

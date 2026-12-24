@@ -16,6 +16,7 @@ export namespace epm::crypto
   {
     [[nodiscard]] auto to_hex(std::span<const std::byte> data) -> std::string;
     [[nodiscard]] auto to_base64(std::span<const std::byte> data) -> std::string;
-    [[nodiscard]] auto from_base64(std::string_view text) -> std::expected<std::vector<std::byte>, std::errc>;
+    [[nodiscard]] auto from_base64(std::string_view text)
+        -> std::expected<std::vector<std::byte>, std::errc>;
   }
 }

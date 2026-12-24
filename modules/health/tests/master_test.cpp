@@ -11,7 +11,7 @@ using epm::health::check_master;
 using epm::health::generate_passphrase;
 using epm::health::MasterIssue;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 static auto check(std::string_view text) -> MasterIssue
 {
@@ -19,7 +19,7 @@ static auto check(std::string_view text) -> MasterIssue
   return check_master(password);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("master password must meet length and strength requirements")
 {
@@ -27,7 +27,7 @@ TEST_CASE("master password must meet length and strength requirements")
   CHECK(check("abcdefghijkl") == MasterIssue::too_weak);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("master password cannot be common or have a trivial base")
 {
@@ -38,7 +38,7 @@ TEST_CASE("master password cannot be common or have a trivial base")
   CHECK(check("1234567890!#$%&*") == MasterIssue::common);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("master password accepts strong passwords and passphrases")
 {
@@ -50,4 +50,4 @@ TEST_CASE("master password accepts strong passwords and passphrases")
   CHECK(check_master(*phrase) == MasterIssue::none);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

@@ -15,16 +15,17 @@ TEST_CASE("hex encoding uses lowercase and preserves leading zeroes")
   CHECK(epm::crypto::to_hex(bytes) == "00ff1a");
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-TEST_CASE("base64 encoding and decoding match RFC 4648")
+namespace
 {
   struct Vector
   {
     std::string_view plain;
     std::string_view encoded;
   };
-  constexpr Vector vectors[] = {
+
+  constexpr Vector base64_vectors[] = {
       {"", ""},
       {"f", "Zg=="},
       {"fo", "Zm8="},
@@ -33,7 +34,13 @@ TEST_CASE("base64 encoding and decoding match RFC 4648")
       {"fooba", "Zm9vYmE="},
       {"foobar", "Zm9vYmFy"},
   };
-  for (const auto& [plain, encoded] : vectors)
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("base64 encoding and decoding match RFC 4648")
+{
+  for (const auto& [plain, encoded] : base64_vectors)
   {
     CAPTURE(plain, encoded);
     const auto bytes = std::as_bytes(std::span(plain));
@@ -44,7 +51,7 @@ TEST_CASE("base64 encoding and decoding match RFC 4648")
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("base64 decoding rejects invalid characters and missing padding")
 {

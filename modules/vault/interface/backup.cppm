@@ -9,7 +9,7 @@ module;
 
 export module epm.vault:backup;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 export namespace epm::vault
 {
@@ -22,11 +22,13 @@ export namespace epm::vault
     };
 
     [[nodiscard]] auto backup_path(const std::filesystem::path& vault) -> std::filesystem::path;
-    [[nodiscard]] auto inspect_backup(const std::filesystem::path& vault, std::span<const std::byte> password)
+    [[nodiscard]] auto inspect_backup(const std::filesystem::path& vault,
+                                      std::span<const std::byte> password)
         -> std::expected<BackupInfo, std::errc>;
-    [[nodiscard]] auto restore_backup(const std::filesystem::path& vault, std::span<const std::byte> password,
-                                      std::string_view stamp) -> std::expected<std::filesystem::path, std::errc>;
+    [[nodiscard]] auto restore_backup(const std::filesystem::path& vault,
+                                      std::span<const std::byte> password, std::string_view stamp)
+        -> std::expected<std::filesystem::path, std::errc>;
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

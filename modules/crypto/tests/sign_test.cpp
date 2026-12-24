@@ -11,7 +11,7 @@ using epm::crypto::make_sign_keys;
 using epm::crypto::sign;
 using epm::crypto::verify;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("signing keys have the Ed25519 sizes")
 {
@@ -21,7 +21,7 @@ TEST_CASE("signing keys have the Ed25519 sizes")
   CHECK(keys->public_key.size() == 32);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("sign and verify reject tampering and other keys")
 {
@@ -32,6 +32,7 @@ TEST_CASE("sign and verify reject tampering and other keys")
   const std::array message{std::byte{1}, std::byte{2}};
   const auto signature = sign(keys->secret.bytes(), message);
   REQUIRE(signature.has_value());
+
   CHECK(signature->size() == 64);
   CHECK(verify(keys->public_key, message, *signature));
 
@@ -44,7 +45,7 @@ TEST_CASE("sign and verify reject tampering and other keys")
   CHECK_FALSE(verify(other_keys->public_key, message, *signature));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 TEST_CASE("empty messages can be signed and verified")
 {
@@ -55,4 +56,4 @@ TEST_CASE("empty messages can be signed and verified")
   CHECK(verify(keys->public_key, {}, *signature));
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

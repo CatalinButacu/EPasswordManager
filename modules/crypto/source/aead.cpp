@@ -20,7 +20,7 @@ static_assert(epm::crypto::key_size == crypto_aead_xchacha20poly1305_ietf_KEYBYT
 static_assert(epm::crypto::nonce_size == crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
 static_assert(epm::crypto::tag_size == crypto_aead_xchacha20poly1305_ietf_ABYTES);
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -29,7 +29,7 @@ namespace
     return reinterpret_cast<unsigned char*>(data);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto as_uchar(const std::byte* data) noexcept -> const unsigned char*
   {
@@ -37,7 +37,7 @@ namespace
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::crypto::seal(std::span<const std::byte> key, std::span<const std::byte> plain,
                        std::span<const std::byte> associated) noexcept
@@ -61,16 +61,18 @@ auto epm::crypto::seal(std::span<const std::byte> key, std::span<const std::byte
   }
 
   randombytes_buf(sealed.data(), nonce_size);
-  crypto_aead_xchacha20poly1305_ietf_encrypt(as_uchar(sealed.data() + nonce_size), nullptr, as_uchar(plain.data()),
-                                             plain.size(), as_uchar(associated.data()), associated.size(), nullptr,
-                                             as_uchar(sealed.data()), as_uchar(key.data()));
+  crypto_aead_xchacha20poly1305_ietf_encrypt(
+      as_uchar(sealed.data() + nonce_size), nullptr, as_uchar(plain.data()), plain.size(),
+      as_uchar(associated.data()), associated.size(), nullptr, as_uchar(sealed.data()),
+      as_uchar(key.data()));
   return sealed;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::crypto::open(std::span<const std::byte> key, std::span<const std::byte> sealed,
-                       std::span<const std::byte> associated) noexcept -> std::expected<SecretBuffer, std::errc>
+                       std::span<const std::byte> associated) noexcept
+    -> std::expected<SecretBuffer, std::errc>
 {
   EPM_ASSERT(key.size() == key_size);
 
@@ -85,10 +87,11 @@ auto epm::crypto::open(std::span<const std::byte> key, std::span<const std::byte
     return std::unexpected(plain.error());
   }
 
+  const auto plain_bytes = plain->bytes();
   const int result = crypto_aead_xchacha20poly1305_ietf_decrypt(
-      as_uchar(plain->bytes().data()), nullptr, nullptr, as_uchar(sealed.data() + nonce_size),
-      sealed.size() - nonce_size, as_uchar(associated.data()), associated.size(), as_uchar(sealed.data()),
-      as_uchar(key.data()));
+      as_uchar(plain_bytes.data()), nullptr, nullptr, as_uchar(sealed.data() + nonce_size),
+      sealed.size() - nonce_size, as_uchar(associated.data()), associated.size(),
+      as_uchar(sealed.data()), as_uchar(key.data()));
   if (result != 0)
   {
     return std::unexpected(std::errc::bad_message);
@@ -97,4 +100,4 @@ auto epm::crypto::open(std::span<const std::byte> key, std::span<const std::byte
   return plain;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

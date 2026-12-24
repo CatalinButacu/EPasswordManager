@@ -13,7 +13,7 @@ import :wordlist;
 using epm::crypto::SecretText;
 using epm::health::PassphraseRules;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::health::generate_passphrase(PassphraseRules rules) -> std::expected<SecretText, std::errc>
 {
@@ -35,10 +35,11 @@ auto epm::health::generate_passphrase(PassphraseRules rules) -> std::expected<Se
     {
       phrase.push_back(rules.separator);
     }
+
     const std::string_view word = detail::words[*choice];
     phrase.insert(phrase.end(), word.begin(), word.end());
   }
   return phrase;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

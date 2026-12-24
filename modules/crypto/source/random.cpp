@@ -12,9 +12,10 @@ module;
 
 module epm.crypto;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto epm::crypto::fill_random(std::span<std::byte> output) noexcept -> std::expected<void, std::errc>
+auto epm::crypto::fill_random(std::span<std::byte> output) noexcept
+    -> std::expected<void, std::errc>
 {
   if (sodium_init() < 0)
   {
@@ -25,9 +26,10 @@ auto epm::crypto::fill_random(std::span<std::byte> output) noexcept -> std::expe
   return {};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto epm::crypto::random_index(std::uint32_t upper) noexcept -> std::expected<std::uint32_t, std::errc>
+auto epm::crypto::random_index(std::uint32_t upper) noexcept
+    -> std::expected<std::uint32_t, std::errc>
 {
   EPM_ASSERT(upper > 0);
 
@@ -39,4 +41,4 @@ auto epm::crypto::random_index(std::uint32_t upper) noexcept -> std::expected<st
   return randombytes_uniform(upper);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

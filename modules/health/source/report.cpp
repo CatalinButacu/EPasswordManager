@@ -21,10 +21,12 @@ using epm::health::Issue;
 using epm::health::ReportRules;
 using epm::vault::Entry;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
+  using PasswordUses = std::unordered_map<std::string_view, std::size_t>;
+
   auto contains_any(const SecretText& text, std::string_view set) noexcept -> bool
   {
     const auto in_set = [set](char c) -> bool
@@ -34,15 +36,33 @@ namespace
     return std::ranges::any_of(text, in_set);
   }
 
-  // -------------------------------------------------------------------------------------------------------------------
+  // -----------------------------------------------------------------------------------------------
 
   auto view_of(const SecretText& text) noexcept -> std::string_view
   {
     return {text.data(), text.size()};
   }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto add_password_findings(const Entry& entry, double min_bits, PasswordUses& uses,
+                             std::vector<Finding>& findings) -> void
+  {
+    const double bits = epm::health::estimate_bits(entry.password);
+    if (bits < min_bits)
+    {
+      findings.push_back(Finding{.id = entry.id, .issue = Issue::weak});
+    }
+
+    const std::size_t count = uses[view_of(entry.password)];
+    if (count > 1)
+    {
+      findings.push_back(Finding{.id = entry.id, .issue = Issue::reused});
+    }
+  }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::health::estimate_bits(const SecretText& password) noexcept -> double
 {
@@ -55,6 +75,7 @@ auto epm::health::estimate_bits(const SecretText& password) noexcept -> double
       pool += set.size();
     }
   }
+
   if (pool == 0)
   {
     return 0.0;
@@ -63,12 +84,12 @@ auto epm::health::estimate_bits(const SecretText& password) noexcept -> double
   return bits_per_character * static_cast<double>(password.size());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
-auto epm::health::check(std::span<const Entry> entries, epm::vault::Timestamp now, ReportRules rules)
-    -> std::vector<Finding>
+auto epm::health::check(std::span<const Entry> entries, epm::vault::Timestamp now,
+                        ReportRules rules) -> std::vector<Finding>
 {
-  std::unordered_map<std::string_view, std::size_t> uses;
+  PasswordUses uses;
   for (const Entry& entry : entries)
   {
     if (!entry.deleted && !entry.password.empty())
@@ -86,17 +107,9 @@ auto epm::health::check(std::span<const Entry> entries, epm::vault::Timestamp no
     }
     if (!entry.password.empty())
     {
-      const double bits = estimate_bits(entry.password);
-      if (bits < rules.min_bits)
-      {
-        findings.push_back(Finding{.id = entry.id, .issue = Issue::weak});
-      }
-      const std::size_t count = uses[view_of(entry.password)];
-      if (count > 1)
-      {
-        findings.push_back(Finding{.id = entry.id, .issue = Issue::reused});
-      }
+      add_password_findings(entry, rules.min_bits, uses, findings);
     }
+
     const auto age = now - entry.changed;
     if (age > rules.max_age)
     {
@@ -106,4 +119,4 @@ auto epm::health::check(std::span<const Entry> entries, epm::vault::Timestamp no
   return findings;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------

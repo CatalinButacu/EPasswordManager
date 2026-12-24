@@ -8,7 +8,7 @@ module;
 
 module epm.vault;
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 namespace
 {
@@ -22,18 +22,22 @@ namespace
     {
       return candidate.deleted;
     }
-    return epm::vault::encode(std::span{&candidate, 1}) > epm::vault::encode(std::span{&current, 1});
+
+    const auto encoded_candidate = epm::vault::encode(std::span{&candidate, 1});
+    const auto encoded_current = epm::vault::encode(std::span{&current, 1});
+    return encoded_candidate > encoded_current;
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 
 auto epm::vault::merge(const Vault& local, const Vault& remote) -> MergeResult
 {
   std::vector<Entry> entries;
   const auto local_entries = local.entries();
   const auto remote_entries = remote.entries();
-  entries.reserve(local_entries.size() + remote_entries.size());
+  const auto local_count = local_entries.size();
+  entries.reserve(local_count + remote_entries.size());
   std::size_t from_remote = 0;
 
   for (const Entry& entry : local_entries)
@@ -62,4 +66,4 @@ auto epm::vault::merge(const Vault& local, const Vault& remote) -> MergeResult
   return {Vault{std::move(entries)}, from_remote};
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
