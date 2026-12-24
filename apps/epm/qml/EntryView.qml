@@ -6,7 +6,8 @@ Page {
   id: page
 
   required property var session
-  required property int row
+  required property string entryId
+  property bool found: false
   property string entryTitle
   property string username
   property string website
@@ -15,16 +16,22 @@ Page {
   signal copied(string message)
 
   function load() {
-    const stored = page.session.entry(page.row)
-    page.entryTitle = stored.title ?? ""
+    const stored = page.session.entry(page.entryId)
+    page.found = stored.id === page.entryId
+    page.entryTitle = stored.title ?? "This entry no longer exists."
     page.username = stored.username ?? ""
     page.website = stored.url ?? ""
     page.notes = stored.notes ?? ""
   }
 
   Component.onCompleted: page.load()
-  onRowChanged: page.load()
+  onEntryIdChanged: page.load()
   background: Rectangle { color: Theme.bg }
+
+  Connections {
+    target: page.session.entries
+    function onModelReset() { page.load() }
+  }
 
   ScrollView {
     id: viewport
@@ -62,11 +69,13 @@ Page {
         AppButton {
           kind: "secondary"
           text: "Edit"
+          visible: page.found
           onClicked: page.edit()
         }
       }
 
       Card {
+        visible: page.found
         Layout.fillWidth: true
         Layout.leftMargin: Theme.space16
         Layout.rightMargin: Theme.space16
@@ -139,7 +148,8 @@ Page {
                   Accessible.name: "Copy " + field.modelData.label.toLowerCase()
                   onClicked: {
                     if (field.index === 1) {
-                      page.session.copyPassword(page.row)
+                      if (!page.session.copyPassword(page.entryId))
+                        return
                     } else {
                       page.session.copySecret(field.modelData.value)
                     }

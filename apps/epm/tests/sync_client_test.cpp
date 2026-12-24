@@ -1,5 +1,6 @@
 #include <epm/app/session.hpp>
 #include <epm/app/sync_client.hpp>
+#include <epm/app/sync_view.hpp>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -9,8 +10,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <cstddef>
 #include <deque>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -23,6 +26,7 @@ import epm.sync;
 
 using epm::app::Session;
 using epm::app::SyncClient;
+using epm::app::SyncView;
 
 // -------------------------------------------------------------------------------------------------
 
@@ -42,9 +46,18 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
+  auto entryId(const Session& vault, int row) -> QString
+  {
+    const auto* model = vault.entries();
+    const auto id = model->data(model->index(row, 0), epm::app::EntryModel::EntryIdRole);
+    return id.toString();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
   auto entryTitle(const Session& vault, int row) -> QVariant
   {
-    const auto entry = vault.entry(row);
+    const auto entry = vault.entry(entryId(vault, row));
     return entry.value(QStringLiteral("title"));
   }
 
@@ -233,7 +246,7 @@ namespace
     auto setup(Device& device) -> MfaSetup
     {
       REQUIRE(device.vault.create(password, password));
-      REQUIRE(device.vault.saveEntry(-1, QStringLiteral("Initial"), {}, {},
+      REQUIRE(device.vault.saveEntry({}, QStringLiteral("Initial"), {}, {},
                                      QStringLiteral("secret"), {}));
       const auto created = run([&device](auto done) -> void
       { device.client.createAccount(invite, std::move(done)); });
@@ -288,6 +301,26 @@ namespace
     QFile file{path};
     REQUIRE(file.open(QIODevice::ReadOnly));
     return file.readAll();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto checkSecretsCleared(const SyncView& view) -> void
+  {
+    const auto secret = view.mfaSecret();
+    const auto uri = view.otpauthUri();
+    const auto qr = view.qrModules();
+    const auto recovery = view.recoveryCode();
+    const auto pairing = view.pairingCodeText();
+    const auto devices = view.devices();
+
+    CHECK(secret.isEmpty());
+    CHECK(uri.isEmpty());
+    CHECK(qr.isEmpty());
+    CHECK(recovery.isEmpty());
+    CHECK(pairing.isEmpty());
+    CHECK(view.pairingExpires() == 0);
+    CHECK(devices.isEmpty());
   }
 }
 
@@ -395,7 +428,7 @@ TEST_CASE("sync merges the server vault after restoring a local backup at the sa
   Fixture::Device second{f, QStringLiteral("b")};
   const auto [secret, recovery] = f.setup(first);
   const auto title = QStringLiteral("Added after backup");
-  REQUIRE(first.vault.saveEntry(-1, title, {}, {}, {}, {}));
+  REQUIRE(first.vault.saveEntry({}, title, {}, {}, {}, {}));
   f.drain();
 
   REQUIRE(noError(first.client));
@@ -448,7 +481,7 @@ TEST_CASE("sync on activation waits five minutes unless a local edit still needs
   REQUIRE(f.respond(std::move(clean)) == 204);
   f.drain();
 
-  REQUIRE(first.vault.saveEntry(-1, QStringLiteral("Pending edit"), {}, {}, {}, {}));
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("Pending edit"), {}, {}, {}, {}));
   REQUIRE(f.respond(f.next()) == 204);
   REQUIRE(f.respond(f.next()) == 200);
   auto failedPut = f.next();
@@ -482,7 +515,7 @@ TEST_CASE("sync retries conflicts and preserves edits made during a download and
   REQUIRE(second.client.unlockJoinedVault(password));
   f.drain();
 
-  REQUIRE(first.vault.saveEntry(-1, QStringLiteral("First edit"), {}, {}, {}, {}));
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("First edit"), {}, {}, {}, {}));
   auto get = f.next();
   CHECK(f.respond(std::move(get)) == 204);
   auto full = f.next();
@@ -492,10 +525,10 @@ TEST_CASE("sync retries conflicts and preserves edits made during a download and
   auto firstPut = f.next();
   REQUIRE(firstPut.request.method == "PUT");
 
-  REQUIRE(second.vault.saveEntry(-1, QStringLiteral("Second edit"), {}, {}, {}, {}));
+  REQUIRE(second.vault.saveEntry({}, QStringLiteral("Second edit"), {}, {}, {}, {}));
   auto secondGet = f.next();
   const auto secondId = secondGet.request.headers.value("x-epm-device");
-  REQUIRE(second.vault.saveEntry(-1, QStringLiteral("Second while downloading"), {}, {}, {}, {}));
+  REQUIRE(second.vault.saveEntry({}, QStringLiteral("Second while downloading"), {}, {}, {}, {}));
   CHECK(f.respond(std::move(secondGet)) == 204);
   full = f.next();
   REQUIRE(full.request.path == "/v1/vault");
@@ -524,7 +557,7 @@ TEST_CASE("sync retries conflicts and preserves edits made during a download and
   }
 
   REQUIRE(mergedPut.request.method == "PUT");
-  REQUIRE(first.vault.saveEntry(-1, QStringLiteral("First while uploading"), {}, {}, {}, {}));
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("First while uploading"), {}, {}, {}, {}));
   CHECK(f.respond(std::move(mergedPut)) == 200);
   f.drain();
   CHECK(noError(first.client));
@@ -565,7 +598,7 @@ TEST_CASE("sync rejects a bad remote vault, clock skew, and replies after lock")
   CHECK(read(first.path) == before);
   f.skew = 0;
 
-  REQUIRE(second.vault.saveEntry(-1, QStringLiteral("Remote edit"), {}, {}, {}, {}));
+  REQUIRE(second.vault.saveEntry({}, QStringLiteral("Remote edit"), {}, {}, {}, {}));
   f.drain();
   first.client.syncNow();
   call = f.next();
@@ -619,6 +652,221 @@ TEST_CASE("sync removed devices and deleted accounts cannot change a local vault
   CHECK_FALSE(first.client.configured());
   CHECK(read(first.path) == firstBefore);
   CHECK_FALSE(QFileInfo::exists(first.path + QStringLiteral(".sync")));
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("editing follows the opened entry after a remote deletion shifts the rows")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a")};
+  Fixture::Device second{f, QStringLiteral("b")};
+  const auto [secret, recovery] = f.setup(first);
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("Opened"), {}, {}, {}, {}));
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("Another entry"), {}, {}, {}, {}));
+  f.drain();
+
+  f.pair(first, second, SyncClient::Factor::Totp, f.totp(secret));
+  REQUIRE(second.client.unlockJoinedVault(password));
+  f.drain();
+  const auto opened = first.vault.entry(entryId(first.vault, 1));
+  const auto openedId = opened.value(QStringLiteral("id"));
+  const auto id = openedId.toString();
+  REQUIRE_FALSE(id.isEmpty());
+
+  REQUIRE(second.vault.removeEntry(entryId(second.vault, 0)));
+  f.drain();
+  first.client.syncNow();
+  f.drain();
+  REQUIRE(rowCount(first.vault) == 2);
+  CHECK(entryId(first.vault, 0) == id);
+  const auto otherId = entryId(first.vault, 1);
+
+  const auto unchanged = first.vault.entry(otherId);
+  REQUIRE(first.vault.saveEntry(id, QStringLiteral("Edited"), {}, {}, {}, {}));
+  CHECK(first.vault.entry(otherId) == unchanged);
+  CHECK(entryTitle(first.vault, 0) == QStringLiteral("Edited"));
+  f.drain();
+  second.client.syncNow();
+  f.drain();
+
+  REQUIRE(second.vault.removeEntry(id));
+  f.drain();
+  first.client.syncNow();
+  f.drain();
+  CHECK_FALSE(first.vault.saveEntry(id, QStringLiteral("Unsaved"), {}, {}, {}, {}));
+  CHECK(first.vault.error() ==
+        QStringLiteral("This entry no longer exists. Your changes were not saved."));
+
+  CHECK(rowCount(first.vault) == 1);
+  CHECK(first.vault.entry(otherId) == unchanged);
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("sync view exposes setup, upload and device state and clears it on lock")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a")};
+  SyncView view{first.client, first.vault};
+  REQUIRE(first.vault.create(password, password));
+  CHECK(view.available());
+  view.createAccount(invite);
+  CHECK(view.busy());
+  f.drain();
+
+  REQUIRE(view.configured());
+  CHECK_FALSE(view.synced());
+  view.pairingCode();
+  f.drain();
+  CHECK(view.mfaRequired());
+  CHECK(view.error() ==
+        QStringLiteral("Set up an authenticator before requesting a pairing code."));
+
+  view.beginMfa();
+  f.drain();
+
+  const auto text = view.mfaSecret();
+  const auto secret = decodeSecret(QJsonValue{text});
+  const auto uri =
+      QStringLiteral("otpauth://totp/EPasswordManager?secret=%1&issuer=EPasswordManager");
+  const auto expected = uri.arg(text);
+  CHECK(view.otpauthUri() == expected);
+
+  const auto qr = view.qrModules();
+  REQUIRE(qr.size() >= 21);
+  const auto top = qr.first();
+  CHECK(top.startsWith(QStringLiteral("1111111")));
+  for (const auto& row : qr)
+  {
+    const auto width = qr.size();
+    CHECK(row.size() == width);
+    CHECK(std::ranges::all_of(row, [](QChar ch) -> bool { return ch == '0' || ch == '1'; }));
+  }
+
+  view.confirmMfa(QStringLiteral("wrong"));
+  f.drain();
+  CHECK(view.error() ==
+        QStringLiteral("The authenticator code was rejected or setup is no longer pending."));
+  CHECK(view.mfaSecret() == text);
+
+  view.confirmMfa(f.totp(secret));
+  f.drain();
+  CHECK_FALSE(view.mfaRequired());
+  CHECK(view.synced());
+
+  const auto recovery = view.recoveryCode();
+  REQUIRE_FALSE(recovery.isEmpty());
+  view.pairingCode();
+  f.drain();
+  const auto pairing = view.pairingCodeText();
+  REQUIRE_FALSE(pairing.isEmpty());
+  CHECK(view.pairingExpires() == f.now + sync::pairing_ttl_seconds);
+  view.refreshDevices();
+
+  f.drain();
+  const auto devices = view.devices();
+  REQUIRE(devices.size() == 1);
+  const auto row = devices.first();
+  const auto device = row.toMap();
+  const auto id = first.client.deviceId();
+  const auto added = device.value(QStringLiteral("added"));
+
+  CHECK(device.value(QStringLiteral("id")) == id);
+  CHECK(added.toLongLong() == f.now);
+  const auto thisDevice = device.value(QStringLiteral("thisDevice"));
+  CHECK(thisDevice.toBool());
+
+  f.now += 60;
+  view.replaceMfa(f.totp(secret), false);
+  f.drain();
+  const auto rotated = decodeSecret(QJsonValue{view.mfaSecret()});
+  first.vault.lock();
+  checkSecretsCleared(view);
+  REQUIRE(first.vault.open(password));
+  f.drain();
+
+  checkSecretsCleared(view);
+  CHECK(view.synced());
+  f.now += 60;
+  view.confirmMfa(f.totp(rotated));
+  f.drain();
+  const auto newRecovery = view.recoveryCode();
+  CHECK_FALSE(newRecovery.isEmpty());
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("sync view distinguishes pairing, recovery and network failures and retries download")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a")};
+  Fixture::Device second{f, QStringLiteral("b")};
+  SyncView source{first.client, first.vault};
+  SyncView target{second.client, second.vault};
+  const auto [secret, recovery] = f.setup(first);
+  source.pairingCode();
+  f.drain();
+
+  const auto pairing = source.pairingCodeText();
+  const auto wrong = QStringLiteral("wrong");
+  target.join(wrong, f.totp(secret), false);
+  f.drain();
+  CHECK(target.error() == QStringLiteral("The pairing code is invalid or has expired."));
+  target.join(pairing, wrong, true);
+  f.drain();
+  CHECK(target.error() == QStringLiteral("The recovery code was rejected."));
+
+  target.join(pairing, f.totp(secret), false);
+  REQUIRE(f.respond(f.next()) == 201);
+  auto download = f.next();
+  CHECK(download.request.method == "GET");
+  second.vault.lock();
+  REQUIRE(target.pendingJoin());
+  download.reply({});
+  f.drain();
+
+  CHECK(target.pendingJoin());
+  CHECK_FALSE(target.joinReady());
+  CHECK(target.error() ==
+        QStringLiteral("Could not reach the sync server. Check your network connection."));
+  target.retryDownload();
+  f.drain();
+  REQUIRE(target.joinReady());
+
+  CHECK_FALSE(target.unlockJoined(wrong));
+  REQUIRE(target.unlockJoined(password));
+  CHECK(target.synced());
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("sync view clears in-flight secrets and tolerates destruction before callbacks")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a")};
+  auto view = std::make_unique<SyncView>(first.client, first.vault);
+  REQUIRE(first.vault.create(password, password));
+  view->createAccount(invite);
+  f.drain();
+  view->syncNow();
+  f.drain();
+
+  CHECK(view->mfaRequired());
+  CHECK(view->error() == QStringLiteral("Set up an authenticator before uploading the vault."));
+  view->beginMfa();
+  auto setup = f.next();
+  view->clearSecrets();
+  REQUIRE(f.respond(std::move(setup)) == 201);
+  f.drain();
+  checkSecretsCleared(*view);
+
+  view->beginMfa();
+  setup = f.next();
+  view.reset();
+  REQUIRE(f.respond(std::move(setup)) == 201);
+  f.drain();
+  CHECK_FALSE(first.client.busy());
 }
 
 // -------------------------------------------------------------------------------------------------

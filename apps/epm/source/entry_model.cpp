@@ -18,12 +18,14 @@ auto EntryModel::rowCount(const QModelIndex& parent) const -> int
 
 auto EntryModel::data(const QModelIndex& index, int role) const -> QVariant
 {
-  if (!index.isValid())
+  const auto rowNumber = index.row();
+  const bool valid = index.isValid();
+  if (!valid || rowNumber >= rows_.size())
   {
     return {};
   }
 
-  const EntryRow& row = rows_.at(index.row());
+  const EntryRow& row = rows_.at(rowNumber);
   switch (role)
   {
     case TitleRole:
@@ -32,6 +34,9 @@ auto EntryModel::data(const QModelIndex& index, int role) const -> QVariant
       return row.username;
     case UrlRole:
       return row.url;
+
+    case EntryIdRole:
+      return row.entryId;
 
     default:
       return {};
@@ -42,7 +47,8 @@ auto EntryModel::data(const QModelIndex& index, int role) const -> QVariant
 
 auto EntryModel::roleNames() const -> QHash<int, QByteArray>
 {
-  return {{TitleRole, "title"}, {UsernameRole, "username"}, {UrlRole, "url"}};
+  return {{TitleRole, "title"}, {UsernameRole, "username"}, {UrlRole, "url"},
+          {EntryIdRole, "entryId"}};
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -52,20 +58,5 @@ auto EntryModel::reset(QList<EntryRow> rows) -> void
   beginResetModel();
   rows_ = std::move(rows);
   endResetModel();
-}
-
-// -------------------------------------------------------------------------------------------------
-
-auto EntryModel::vaultIndex(int row) const -> int
-{
-  if (row < 0)
-  {
-    return -1;
-  }
-  if (row >= rows_.size())
-  {
-    return -1;
-  }
-  return rows_.at(row).index;
 }
 

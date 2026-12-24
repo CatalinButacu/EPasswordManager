@@ -7,6 +7,7 @@ ApplicationWindow {
   required property var session
   required property var autoType
   required property var updates
+  required property var syncView
   readonly property bool wide: window.width >= 900
   readonly property bool desktop: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
   property bool pendingAutoType: false
@@ -146,7 +147,7 @@ ApplicationWindow {
       session: window.session
       updates: window.updates
       wide: window.wide
-      onEdit: row => stack.push(editPage, {row: row})
+      onEdit: entryId => stack.push(editPage, {entryId: entryId})
       onReport: stack.push(reportPage)
     }
   }

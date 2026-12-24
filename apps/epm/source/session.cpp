@@ -42,7 +42,9 @@ using epm::crypto::SecretText;
 
 struct Session::State
 {
+  auto insertEntry(Session& session, epm::vault::Entry entry) -> bool;
   auto saveAndRefresh(Session& session, epm::vault::Vault next, bool localEdit = true) -> bool;
+  [[nodiscard]] auto liveEntry(const QString& id) const -> const epm::vault::Entry*;
 
   std::optional<epm::vault::VaultFile> file;
 };
@@ -95,6 +97,32 @@ namespace
   auto to_byte_array(Bytes bytes) -> QByteArray
   {
     return {reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())};
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto id_text(const epm::vault::EntryId& id) -> QString
+  {
+    const auto bytes = to_byte_array(id);
+    return QString::fromLatin1(bytes.toHex());
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto parse_id(const QString& text) -> std::optional<epm::vault::EntryId>
+  {
+    const auto hex = text.toLatin1();
+    const auto bytes = QByteArray::fromHex(hex);
+    epm::vault::EntryId id{};
+    const auto size = static_cast<qsizetype>(id.size());
+    const auto canonical = bytes.toHex();
+    if (bytes.size() != size || canonical != hex)
+    {
+      return std::nullopt;
+    }
+
+    std::ranges::copy(bytes_of(bytes), id.begin());
+    return id;
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -457,6 +485,10 @@ auto Session::restoreBackup(const QString& password) -> bool
 
 auto Session::lock() -> void
 {
+  if (!state_->file)
+  {
+    return;
+  }
   idleTimer_.stop();
   state_->file.reset();
   entries_->reset({});
@@ -465,38 +497,54 @@ auto Session::lock() -> void
 
 // -------------------------------------------------------------------------------------------------
 
-auto Session::entry(int row) const -> QVariantMap
+auto Session::State::liveEntry(const QString& text) const -> const epm::vault::Entry*
 {
-  const int index = entries_->vaultIndex(row);
-  if (!state_->file)
+  if (!file)
   {
-    return {};
+    return nullptr;
   }
-  if (index < 0)
+  const auto id = parse_id(text);
+  const auto& vault = file->vault();
+  const auto* stored = id ? vault.find(*id) : nullptr;
+  return stored && !stored->deleted ? stored : nullptr;
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto Session::entry(const QString& id) const -> QVariantMap
+{
+  const auto* stored = state_->liveEntry(id);
+  if (!stored)
   {
     return {};
   }
 
-  const auto& vault = state_->file->vault();
-  const auto all = vault.entries();
-  const epm::vault::Entry& stored = all[static_cast<std::size_t>(index)];
   QVariantMap map;
-  map.insert(QStringLiteral("title"), to_qstring(stored.title));
-  map.insert(QStringLiteral("username"), to_qstring(stored.username));
-  map.insert(QStringLiteral("url"), to_qstring(stored.url));
-
-  map.insert(QStringLiteral("password"), to_qstring(stored.password));
-  map.insert(QStringLiteral("notes"), to_qstring(stored.notes));
+  map.insert(QStringLiteral("id"), id);
+  map.insert(QStringLiteral("title"), to_qstring(stored->title));
+  map.insert(QStringLiteral("username"), to_qstring(stored->username));
+  map.insert(QStringLiteral("url"), to_qstring(stored->url));
+  map.insert(QStringLiteral("password"), to_qstring(stored->password));
+  map.insert(QStringLiteral("notes"), to_qstring(stored->notes));
   return map;
 }
 
 // -------------------------------------------------------------------------------------------------
 
-auto Session::saveEntry(int row, const QString& title, const QString& username, const QString& url,
-                        const QString& password, const QString& notes) -> bool
+auto Session::saveEntry(const QString& id, const QString& title, const QString& username,
+                        const QString& url, const QString& password, const QString& notes) -> bool
 {
   if (!state_->file)
   {
+    setError(tr("Unlock the vault to save an entry."));
+    return false;
+  }
+
+  const bool creating = id.isEmpty();
+  const auto* stored = creating ? nullptr : state_->liveEntry(id);
+  if (!creating && !stored)
+  {
+    setError(tr("This entry no longer exists. Your changes were not saved."));
     return false;
   }
 
@@ -507,30 +555,17 @@ auto Session::saveEntry(int row, const QString& title, const QString& username, 
   entry.password = to_secret(password);
   entry.notes = to_secret(notes);
 
+  if (creating)
+  {
+    return state_->insertEntry(*this, std::move(entry));
+  }
+
+  entry.id = stored->id;
   epm::vault::Vault next = state_->file->vault();
-  if (row < 0)
+  const auto saved = next.update(std::move(entry));
+  if (!saved)
   {
-    const auto added = next.add(std::move(entry));
-    if (!added)
-    {
-      setError(message(added.error()));
-      return false;
-    }
-    return state_->saveAndRefresh(*this, std::move(next));
-  }
-
-  const int index = entries_->vaultIndex(row);
-  if (index < 0)
-  {
-    return false;
-  }
-
-  const auto all = next.entries();
-  entry.id = all[static_cast<std::size_t>(index)].id;
-  const auto updated = next.update(std::move(entry));
-  if (!updated)
-  {
-    setError(message(updated.error()));
+    setError(message(saved.error()));
     return false;
   }
   return state_->saveAndRefresh(*this, std::move(next));
@@ -538,22 +573,36 @@ auto Session::saveEntry(int row, const QString& title, const QString& username, 
 
 // -------------------------------------------------------------------------------------------------
 
-auto Session::removeEntry(int row) -> bool
+auto Session::State::insertEntry(Session& session, epm::vault::Entry entry) -> bool
 {
-  const int index = entries_->vaultIndex(row);
-  if (!state_->file)
+  epm::vault::Vault next = file->vault();
+  const auto added = next.add(std::move(entry));
+  if (!added)
   {
+    session.setError(message(added.error()));
     return false;
   }
-  if (index < 0)
+  return saveAndRefresh(session, std::move(next));
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto Session::removeEntry(const QString& id) -> bool
+{
+  if (!state_->file)
   {
+    setError(tr("Unlock the vault to delete an entry."));
+    return false;
+  }
+  const auto* stored = state_->liveEntry(id);
+  if (!stored)
+  {
+    setError(tr("This entry no longer exists."));
     return false;
   }
 
   epm::vault::Vault next = state_->file->vault();
-  const auto all = next.entries();
-  const epm::vault::EntryId id = all[static_cast<std::size_t>(index)].id;
-  const auto removed = next.remove(id);
+  const auto removed = next.remove(stored->id);
   if (!removed)
   {
     setError(message(removed.error()));
@@ -642,14 +691,12 @@ auto Session::refresh() -> void
   }
 
   const epm::vault::Vault& vault = state_->file->vault();
-  const auto all = vault.entries();
   const std::string filter = filter_.toStdString();
   QList<EntryRow> rows;
   for (const epm::vault::Entry* found : vault.search(filter))
   {
-    const auto index = static_cast<int>(found - all.data());
     rows.append(EntryRow{to_qstring(found->title), to_qstring(found->username),
-                         to_qstring(found->url), index});
+                         to_qstring(found->url), id_text(found->id)});
   }
 
   entries_->reset(std::move(rows));
@@ -843,11 +890,16 @@ auto Session::copySecret(const QString& text) -> void
 
 // -------------------------------------------------------------------------------------------------
 
-auto Session::copyPassword(int row) -> void
+auto Session::copyPassword(const QString& id) -> bool
 {
-  const QVariantMap stored = entry(row);
-  const auto password = stored.value(QStringLiteral("password"));
-  copySecret(password.toString());
+  const auto* stored = state_->liveEntry(id);
+  if (!stored)
+  {
+    setError(tr("This entry is no longer available."));
+    return false;
+  }
+  copySecret(to_qstring(stored->password));
+  return true;
 }
 
 // -------------------------------------------------------------------------------------------------

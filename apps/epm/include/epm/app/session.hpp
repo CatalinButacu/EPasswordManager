@@ -51,15 +51,15 @@ namespace epm::app
     Q_INVOKABLE QVariantMap backupInfo(const QString& password);
     Q_INVOKABLE bool restoreBackup(const QString& password);
     Q_INVOKABLE void lock();
-    Q_INVOKABLE QVariantMap entry(int row) const;
-    Q_INVOKABLE bool saveEntry(int row, const QString& title, const QString& username,
+    Q_INVOKABLE QVariantMap entry(const QString& id) const;
+    Q_INVOKABLE bool saveEntry(const QString& id, const QString& title, const QString& username,
                                const QString& url, const QString& password, const QString& notes);
-    Q_INVOKABLE bool removeEntry(int row);
+    Q_INVOKABLE bool removeEntry(const QString& id);
     Q_INVOKABLE QString generatePassword() const;
     Q_INVOKABLE void setFilter(const QString& text);
     Q_INVOKABLE QVariantList report() const;
     Q_INVOKABLE void copySecret(const QString& text);
-    Q_INVOKABLE void copyPassword(int row);
+    Q_INVOKABLE bool copyPassword(const QString& id);
     Q_INVOKABLE void touch();
     Q_INVOKABLE QVariantList candidates(const QString& windowTitle, const QString& search) const;
 

@@ -4,6 +4,7 @@
   "dependencies": [
     "libsodium",
     "catch2",
+    "nayuki-qr-code-generator",
     "nlohmann-json",
     "openssl"
   ],

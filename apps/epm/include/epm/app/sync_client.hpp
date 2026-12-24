@@ -22,6 +22,9 @@ namespace epm::app
     Q_PROPERTY(bool available READ available CONSTANT);
     Q_PROPERTY(bool configured READ configured NOTIFY changed);
     Q_PROPERTY(bool busy READ busy NOTIFY changed);
+    Q_PROPERTY(bool mfaRequired READ mfaRequired NOTIFY changed);
+    Q_PROPERTY(QString deviceId READ deviceId NOTIFY changed);
+    Q_PROPERTY(bool synced READ synced NOTIFY changed);
     Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY changed);
     Q_PROPERTY(bool joinReady READ joinReady NOTIFY changed);
     Q_PROPERTY(QString error READ error NOTIFY changed);
@@ -75,6 +78,9 @@ namespace epm::app
     [[nodiscard]] auto available() const -> bool;
     [[nodiscard]] auto configured() const -> bool;
     [[nodiscard]] auto busy() const -> bool;
+    [[nodiscard]] auto mfaRequired() const -> bool;
+    [[nodiscard]] auto deviceId() const -> QString;
+    [[nodiscard]] auto synced() const -> bool;
     [[nodiscard]] auto pendingJoin() const -> bool;
     [[nodiscard]] auto joinReady() const -> bool;
     [[nodiscard]] auto error() const -> QString;

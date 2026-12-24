@@ -38,6 +38,7 @@ namespace
   constexpr auto vaultPath = "/v1/vault";
   constexpr auto devicesPath = "/v1/devices";
   constexpr auto accountsPath = "/v1/accounts";
+  constexpr auto pairingPath = "/v1/pairing";
   constexpr qsizetype idSize = 32;
   constexpr qsizetype fingerprintSize = 32;
   constexpr qsizetype stateSize = 4 + 2 * idSize + crypto::sign_secret_size + 16 + fingerprintSize;
@@ -278,6 +279,13 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
+  auto requiresMfa(int status, const QJsonValue& data) -> bool
+  {
+    return status == 403 && data[QStringLiteral("error")].toString() == QStringLiteral("mfa");
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
   auto serverError(int status, const QJsonValue& data) -> QString
   {
     const auto error = data[QStringLiteral("error")].toString();
@@ -458,6 +466,7 @@ struct SyncClient::State
   bool requested = false;
   bool localDirty = false;
   bool adopting = false;
+  bool mfaRequired = false;
 
   State(SyncClient& client, Session& vault, Transport wire, QUrl origin, Clock time);
 
@@ -465,6 +474,7 @@ struct SyncClient::State
   auto onSessionChanged() -> void;
   auto load() -> void;
   auto persist(const Identity& key) -> bool;
+  auto rememberRevision(quint64 revision, QByteArray fingerprint) -> bool;
   auto clearLocal() -> bool;
   auto schedule() -> void;
   auto runScheduledSync() -> void;
@@ -483,7 +493,7 @@ struct SyncClient::State
   auto command(QByteArray method, QByteArray path, QByteArray body, int expected, Done done,
                QString field = {}, bool clear = false, bool syncAfter = false) -> void;
   auto completeCommand(int status, const QJsonValue& data, int expected, const QString& field,
-                       bool clear, bool syncAfter) -> void;
+                       bool clear, bool syncAfter, bool pairing) -> void;
   auto registrationBlocked(bool join) const -> bool;
   auto registerDevice(QByteArray path, QJsonObject body, bool join, Done done) -> void;
   auto completeRegistration(int status, const QJsonValue& data, bool join) -> void;
@@ -630,12 +640,31 @@ auto SyncClient::State::clearLocal() -> bool
   {
     requested = false;
     localDirty = false;
+
     identity.reset();
     joining.reset();
     joinedBlob.clear();
+    mfaRequired = false;
   }
 
   return removed;
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::State::rememberRevision(quint64 revision, QByteArray fingerprint) -> bool
+{
+  const auto previousRevision = std::exchange(identity->revision, revision);
+  auto previousFingerprint = std::exchange(identity->fingerprint, std::move(fingerprint));
+  if (persist(*identity))
+  {
+    return true;
+  }
+
+  identity->revision = previousRevision;
+  identity->fingerprint = std::move(previousFingerprint);
+
+  return false;
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -829,7 +858,7 @@ auto SyncClient::State::receiveResponse(const Client& self, quint64 token, const
   }
   if (response.status == 0 || body.data.size() > maxReply)
   {
-    state.finish(0, tr("The sync server could not be reached or returned an oversized response."));
+    state.finish(0, tr("Could not reach the sync server. Check your network connection."));
     return;
   }
 
@@ -859,20 +888,23 @@ auto SyncClient::State::command(QByteArray method, QByteArray requestPath, QByte
   {
     return;
   }
+  const bool pairing = requestPath == pairingPath;
   send(*identity, std::move(method), std::move(requestPath), std::move(body),
-       [this, expected, field = std::move(field), clear, syncAfter](int status,
-                                                                 const QJsonValue& data) -> void
-       { completeCommand(status, data, expected, field, clear, syncAfter); });
+       [this, expected, field = std::move(field), clear, syncAfter, pairing](
+           int status, const QJsonValue& data) -> void
+       { completeCommand(status, data, expected, field, clear, syncAfter, pairing); });
 }
 
 // -------------------------------------------------------------------------------------------------
 
 auto SyncClient::State::completeCommand(int status, const QJsonValue& data, int expected,
-                                        const QString& field, bool clear, bool syncAfter) -> void
+                                        const QString& field, bool clear, bool syncAfter,
+                                        bool pairing) -> void
 {
   if (status != expected)
   {
-    finish(status, serverError(status, data));
+    mfaRequired = mfaRequired || (pairing && requiresMfa(status, data));
+    finish(status, serverError(status, data), data);
     return;
   }
   if (!validCommandResponse(data, expected, field))
@@ -889,6 +921,7 @@ auto SyncClient::State::completeCommand(int status, const QJsonValue& data, int 
   }
   if (syncAfter)
   {
+    mfaRequired = false;
     requested = true;
   }
   finish(status, {}, data);
@@ -957,7 +990,7 @@ auto SyncClient::State::completeRegistration(int status, const QJsonValue& data,
 {
   if (status != 201)
   {
-    finish(status, serverError(status, data));
+    finish(status, serverError(status, data), data);
     return;
   }
   registering->account = jsonLatin1(data[QStringLiteral("account")]);
@@ -1135,9 +1168,7 @@ auto SyncClient::State::reconcileVault(int status, quint64 base, QByteArrayView 
 
   if (snapshot->matchesRemote && !fetch.full)
   {
-    identity->revision = base;
-    identity->fingerprint = std::move(snapshot->fingerprint);
-    if (!persist(*identity))
+    if (!rememberRevision(base, std::move(snapshot->fingerprint)))
     {
       finish(status, tr("The encrypted sync state could not be saved."));
       return;
@@ -1145,6 +1176,11 @@ auto SyncClient::State::reconcileVault(int status, quint64 base, QByteArrayView 
 
     localDirty = requested;
     finish(status);
+    return;
+  }
+  if (base > identity->revision && !rememberRevision(base, QByteArray(fingerprintSize, '\0')))
+  {
+    finish(status, tr("The encrypted sync state could not be saved."));
     return;
   }
   uploadVault(base, std::move(*snapshot), fetch.retries);
@@ -1181,7 +1217,8 @@ auto SyncClient::State::completeUpload(int status, const QJsonValue& data, quint
   }
   if (status != 200)
   {
-    finish(status, serverError(status, data));
+    mfaRequired = mfaRequired || requiresMfa(status, data);
+    finish(status, serverError(status, data), data);
     return;
   }
 
@@ -1192,9 +1229,8 @@ auto SyncClient::State::completeUpload(int status, const QJsonValue& data, quint
     return;
   }
 
-  identity->revision = *revision;
-  identity->fingerprint = fingerprint;
-  if (!persist(*identity))
+  mfaRequired = false;
+  if (!rememberRevision(*revision, fingerprint))
   {
     finish(status, tr("The encrypted sync state could not be saved."));
     return;
@@ -1268,6 +1304,27 @@ auto SyncClient::busy() const -> bool
 
 // -------------------------------------------------------------------------------------------------
 
+auto SyncClient::mfaRequired() const -> bool
+{
+  return state_->mfaRequired;
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::deviceId() const -> QString
+{
+  return state_->identity ? QString::fromLatin1(state_->identity->device) : QString{};
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::synced() const -> bool
+{
+  return state_->identity && state_->identity->revision > 0;
+}
+
+// -------------------------------------------------------------------------------------------------
+
 auto SyncClient::pendingJoin() const -> bool
 {
   return state_->joining.has_value();
@@ -1323,7 +1380,7 @@ auto SyncClient::confirmMfa(const QString& totp, Done done) -> void
 
 auto SyncClient::pairingCode(Done done) -> void
 {
-  state_->command("POST", "/v1/pairing", {}, 201, std::move(done), QStringLiteral("code"));
+  state_->command("POST", pairingPath, {}, 201, std::move(done), QStringLiteral("code"));
 }
 
 // -------------------------------------------------------------------------------------------------

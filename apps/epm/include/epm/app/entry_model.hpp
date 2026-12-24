@@ -16,7 +16,7 @@ namespace epm::app
     QString title;
     QString username;
     QString url;
-    int index = -1;
+    QString entryId;
   };
 
   class EntryModel : public QAbstractListModel
@@ -29,6 +29,7 @@ namespace epm::app
       TitleRole = Qt::UserRole + 1,
       UsernameRole,
       UrlRole,
+      EntryIdRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -38,7 +39,6 @@ namespace epm::app
     [[nodiscard]] auto roleNames() const -> QHash<int, QByteArray> override;
 
     auto reset(QList<EntryRow> rows) -> void;
-    [[nodiscard]] auto vaultIndex(int row) const -> int;
 
   private:
     QList<EntryRow> rows_;

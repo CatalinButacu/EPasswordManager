@@ -1,4 +1,5 @@
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Network Quick QuickControls2)
+find_package(unofficial-nayuki-qr-code-generator CONFIG REQUIRED)
 qt_standard_project_setup(REQUIRES 6.12)
 
 set(EPM_UPDATE_PUBLIC_KEY "$ENV{EPM_UPDATE_PUBLIC_KEY}" CACHE STRING "Ed25519 update public key, 64 hex chars")
@@ -15,11 +16,13 @@ add_library(epm_app_core STATIC
   include/epm/app/entry_model.hpp
   include/epm/app/session.hpp
   include/epm/app/sync_client.hpp
+  include/epm/app/sync_view.hpp
   include/epm/app/update_checker.hpp
   source/auto_type.cpp
   source/entry_model.cpp
   source/session.cpp
   source/sync_client.cpp
+  source/sync_view.cpp
   source/update_checker.cpp)
 target_include_directories(epm_app_core PUBLIC include)
 target_compile_features(epm_app_core PUBLIC cxx_std_23)
@@ -32,7 +35,8 @@ if(WIN32)
   target_compile_definitions(epm_app_core PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 target_link_libraries(epm_app_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network
-  PRIVATE epm::crypto epm::vault epm::health epm::sync epm::update)
+  PRIVATE epm::crypto epm::vault epm::health epm::sync epm::update
+    unofficial::nayuki-qr-code-generator::nayuki-qr-code-generator)
 
 qt_add_executable(epm_app source/main.cpp)
 set_source_files_properties(source/main.cpp PROPERTIES COMPILE_DEFINITIONS

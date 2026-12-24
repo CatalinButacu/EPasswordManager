@@ -1,6 +1,7 @@
 #include <epm/app/auto_type.hpp>
 #include <epm/app/session.hpp>
 #include <epm/app/sync_client.hpp>
+#include <epm/app/sync_view.hpp>
 #include <epm/app/update_checker.hpp>
 
 #include <QCoreApplication>
@@ -21,6 +22,7 @@ namespace
   using epm::app::AutoType;
   using epm::app::Session;
   using epm::app::SyncClient;
+  using epm::app::SyncView;
   using epm::app::UpdateChecker;
 
   class ActivityFilter : public QObject
@@ -74,11 +76,12 @@ namespace
   // -----------------------------------------------------------------------------------------------
 
   auto loadUi(QQmlApplicationEngine& engine, QGuiApplication& application, Session& session,
-              AutoType& autoType, UpdateChecker& updates) -> void
+              AutoType& autoType, UpdateChecker& updates, SyncView& syncView) -> void
   {
     engine.setInitialProperties({{QStringLiteral("session"), QVariant::fromValue(&session)},
                                  {QStringLiteral("autoType"), QVariant::fromValue(&autoType)},
-                                 {QStringLiteral("updates"), QVariant::fromValue(&updates)}});
+                                 {QStringLiteral("updates"), QVariant::fromValue(&updates)},
+                                 {QStringLiteral("syncView"), QVariant::fromValue(&syncView)}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &application,
                      []() -> void { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("Epm", "Main");
@@ -114,6 +117,7 @@ auto main(int argc, char* argv[]) -> int
   QSettings settings;
   QNetworkAccessManager network;
   SyncClient sync{session, SyncClient::networkTransport(network)};
+  SyncView syncView{sync, session};
   QObject::connect(&application, &QGuiApplication::applicationStateChanged, &sync,
                    [&sync](Qt::ApplicationState state) -> void
                    { syncOnActivation(sync, state); });
@@ -125,6 +129,6 @@ auto main(int argc, char* argv[]) -> int
   QObject::connect(&updates, &UpdateChecker::quitRequested, &application, &QCoreApplication::quit);
 
   QQmlApplicationEngine engine;
-  loadUi(engine, application, session, autoType, updates);
+  loadUi(engine, application, session, autoType, updates, syncView);
   return QGuiApplication::exec();
 }

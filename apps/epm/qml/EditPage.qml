@@ -6,16 +6,16 @@ Page {
   id: page
 
   required property var session
-  property int row: -1
+  required property string entryId
   property bool deleted: false
   signal done()
 
-  title: page.row < 0 ? "New entry" : "Edit entry"
+  title: page.entryId === "" ? "New entry" : "Edit entry"
   readonly property color strengthColor: passwordField.length < 12 ? Theme.warn
       : passwordField.length < 20 ? Theme.accent : Theme.good
 
   function load() {
-    const stored = page.row < 0 ? {} : page.session.entry(page.row)
+    const stored = page.entryId === "" ? {} : page.session.entry(page.entryId)
     titleField.text = stored.title ?? ""
     usernameField.text = stored.username ?? ""
     urlField.text = stored.url ?? ""
@@ -24,7 +24,7 @@ Page {
   }
 
   Component.onCompleted: page.load()
-  onRowChanged: page.load()
+  onEntryIdChanged: page.load()
 
   component FieldLabel: Label {
     color: Theme.muted
@@ -240,9 +240,9 @@ Page {
         kind: "danger"
         text: "Delete"
         icon.source: "icons/trash.svg"
-        visible: page.row >= 0
+        visible: page.entryId !== ""
         onClicked: {
-          if (page.session.removeEntry(page.row)) {
+          if (page.session.removeEntry(page.entryId)) {
             page.deleted = true
             page.done()
           }
@@ -260,7 +260,7 @@ Page {
       AppButton {
         text: "Save"
         onClicked: {
-          const saved = page.session.saveEntry(page.row, titleField.text, usernameField.text, urlField.text,
+          const saved = page.session.saveEntry(page.entryId, titleField.text, usernameField.text, urlField.text,
                                                passwordField.text, notesField.text)
           if (saved) {
             page.done()

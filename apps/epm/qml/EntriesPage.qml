@@ -9,20 +9,19 @@ Page {
   required property var session
   required property var updates
   property bool wide: false
-  property int selectedRow: -1
+  property string selectedId: ""
   property bool editing: false
-  property int editCount: 0
-  signal edit(int row)
+  signal edit(string entryId)
   signal report()
 
-  function open(row) {
+  function open(entryId) {
     if (page.wide) {
-      if (page.selectedRow !== row || !page.editing) {
-        page.editing = row < 0
-        page.selectedRow = row
+      if (page.selectedId !== entryId || !page.editing) {
+        page.selectedId = entryId
+        page.editing = entryId === ""
       }
     } else {
-      page.edit(row)
+      page.edit(entryId)
     }
   }
 
@@ -39,7 +38,7 @@ Page {
 
   onWideChanged: {
     if (!page.wide) {
-      page.selectedRow = -1
+      page.selectedId = ""
       page.editing = false
     }
   }
@@ -195,7 +194,7 @@ Page {
         }
 
         AddButton {
-          onClicked: page.open(-1)
+          onClicked: page.open("")
         }
       }
 
@@ -349,18 +348,12 @@ Page {
             color: Theme.muted
           }
 
-          onTextChanged: {
-            if (page.selectedRow >= 0) {
-              page.editing = false
-              page.selectedRow = -1
-            }
-            page.session.setFilter(search.text)
-          }
+          onTextChanged: page.session.setFilter(search.text)
         }
 
         AddButton {
           visible: page.wide
-          onClicked: page.open(-1)
+          onClicked: page.open("")
         }
       }
 
@@ -381,15 +374,15 @@ Page {
           delegate: EntryRow {
             id: item
 
-            required property int index
+            required property string entryId
 
             width: list.width
             canCopy: true
-            highlighted: page.wide && item.index === page.selectedRow
-            onClicked: page.open(item.index)
+            highlighted: page.wide && item.entryId === page.selectedId
+            onClicked: page.open(item.entryId)
             onCopyRequested: {
-              page.session.copyPassword(item.index)
-              page.showCopied("Password copied.")
+              if (page.session.copyPassword(item.entryId))
+                page.showCopied("Password copied.")
             }
           }
 
@@ -421,7 +414,7 @@ Page {
 
       Label {
         anchors.centerIn: parent
-        visible: !page.editing && page.selectedRow < 0
+        visible: !page.editing && page.selectedId === ""
         text: "Select an entry or press +"
         color: Theme.muted
         font.pixelSize: Theme.bodySize
@@ -429,14 +422,11 @@ Page {
 
       Loader {
         anchors.fill: parent
-        active: page.wide && !page.editing && page.selectedRow >= 0
+        active: page.wide && !page.editing && page.selectedId !== ""
         sourceComponent: EntryView {
           session: page.session
-          row: page.selectedRow
-          onEdit: {
-            page.editCount = list.count
-            page.editing = true
-          }
+          entryId: page.selectedId
+          onEdit: page.editing = true
           onCopied: message => page.showCopied(message)
         }
       }
@@ -448,11 +438,10 @@ Page {
           id: editor
 
           session: page.session
-          row: page.selectedRow
+          entryId: page.selectedId
           onDone: {
-            if (editor.deleted || list.count < page.editCount) {
-              page.selectedRow = -1
-            }
+            if (editor.deleted)
+              page.selectedId = ""
             page.editing = false
           }
         }
