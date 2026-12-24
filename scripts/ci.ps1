@@ -109,6 +109,9 @@ function Write-Checksums {
 Write-Host '== Project root =='
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
+  Write-Host '== C++ style =='
+  Invoke-Native 'C++ style' { python scripts\check-style.py }
+
   Initialize-PythonTools
   Initialize-Qt -Path $QtDir
   Initialize-InnoSetup

@@ -1,3 +1,6 @@
-Checks: '-*,modernize-use-trailing-return-type'
+Checks: '-*,modernize-use-trailing-return-type,readability-function-size,cppcoreguidelines-special-member-functions'
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*modules.*'
+HeaderFilterRegex: '(^|[/\\])(apps|modules)[/\\]'
+CheckOptions:
+  readability-function-size.LineThreshold: '40'
+  readability-function-size.NestingThreshold: '3'
