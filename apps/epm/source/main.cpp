@@ -11,7 +11,6 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QQmlApplicationEngine>
-#include <QQuickStyle>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
@@ -163,7 +162,6 @@ auto main(int argc, char* argv[]) -> int
   QGuiApplication application{argc, argv};
   QGuiApplication::setApplicationName(QStringLiteral(EPM_APP_NAME));
   QGuiApplication::setOrganizationName(QStringLiteral(EPM_APP_NAME));
-  QQuickStyle::setStyle(QStringLiteral("Basic"));
 
   const auto profileDirectory = dataDirectoryOverride();
   if (!profileDirectory.isEmpty())

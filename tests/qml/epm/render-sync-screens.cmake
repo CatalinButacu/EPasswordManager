@@ -21,7 +21,7 @@ file(WRITE "${theme}" "${render_theme}")
 
 set(ENV{QT_QPA_FONTDIR} "$ENV{WINDIR}/Fonts")
 execute_process(
-  COMMAND "${qmltestrunner}" -input "${CMAKE_CURRENT_LIST_DIR}/qml"
+  COMMAND "${qmltestrunner}" -input "${CMAKE_CURRENT_LIST_DIR}"
     -import "${import_path}" -o sync-screens.log,txt
   RESULT_VARIABLE result)
 if(NOT result STREQUAL "0")

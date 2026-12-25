@@ -48,6 +48,9 @@ if(ANDROID)
     QT_ANDROID_PACKAGE_NAME org.epasswordmanager.app
     QT_ANDROID_VERSION_NAME ${CMAKE_PROJECT_VERSION}
     QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)
+  qt_import_plugins(epm_app
+    EXCLUDE_BY_TYPE qmltooling
+    INCLUDE_BY_TYPE platforms Qt6::QAndroidIntegrationPlugin imageformats Qt6::QSvgPlugin)
 endif()
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(epm_app
@@ -120,9 +123,9 @@ if(BUILD_TESTING)
       COMMAND "${CMAKE_COMMAND}"
         "-Dqmltestrunner=$<TARGET_FILE:Qt6::qmltestrunner>"
         "-Dapp_build=${CMAKE_CURRENT_BINARY_DIR}"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/render-sync-screens.cmake")
+        -P "${PROJECT_SOURCE_DIR}/tests/qml/epm/render-sync-screens.cmake")
     set_tests_properties(app.sync_screens PROPERTIES
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/build/renders"
-      ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic;QT_SCALE_FACTOR=1")
+      ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_SCALE_FACTOR=1")
   endif()
 endif()
