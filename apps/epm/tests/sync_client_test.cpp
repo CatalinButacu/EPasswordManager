@@ -3,16 +3,23 @@
 #include <epm/app/sync_view.hpp>
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMessageAuthenticationCode>
+#include <QNetworkAccessManager>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <QtEndian>
 #include <algorithm>
 #include <cstddef>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -112,6 +119,186 @@ namespace
       }
     }
     return secret;
+  }
+
+  struct LiveDevice
+  {
+    QTemporaryDir folder;
+    Session vault{folder.filePath(QStringLiteral("vault.epmv")), 1, 32};
+    QNetworkAccessManager network;
+    SyncClient client;
+
+    explicit LiveDevice(const QUrl& url) : client{vault, SyncClient::networkTransport(network), url}
+    {
+      REQUIRE(folder.isValid());
+      INFO("Use an HTTPS origin, or a loopback HTTP origin with the test profile.");
+      REQUIRE(client.available());
+    }
+  };
+
+  using LiveOperation = std::function<void(SyncClient::Done)>;
+  using WaitCondition = std::function<bool()>;
+
+  auto liveWait(const char* action, const WaitCondition& complete) -> void
+  {
+    if (complete())
+    {
+      return;
+    }
+    QEventLoop loop;
+    QTimer poll;
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    QObject::connect(&deadline, &QTimer::timeout, &loop, &QEventLoop::quit);
+
+    QObject::connect(&poll, &QTimer::timeout, &loop, [&]() -> void
+    {
+      if (complete())
+      {
+        loop.quit();
+      }
+    });
+
+    deadline.start(45000);
+    poll.start(20);
+    loop.exec();
+    INFO("Timed out waiting for " << action);
+    REQUIRE(complete());
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto liveCall(const char* action, const LiveOperation& request, bool accepted = true)
+      -> SyncClient::Result
+  {
+    auto result = std::make_shared<std::optional<SyncClient::Result>>();
+    request([result](SyncClient::Result reply) -> void { result->emplace(std::move(reply)); });
+    liveWait(action, [&]() -> bool { return result->has_value(); });
+
+    auto& reply = result->value();
+    INFO(action << " (HTTP " << reply.status << "): " << reply.error.toStdString());
+    REQUIRE(reply.error.isEmpty() == accepted);
+    return std::move(reply);
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto totpStep(qint64 secondsAgo = 0) -> qint64
+  {
+    return (QDateTime::currentSecsSinceEpoch() - secondsAgo) / 30;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto liveTotp(const sync::TotpSecret& secret, qint64 step) -> QString
+  {
+    const auto counter = qToBigEndian(static_cast<quint64>(step));
+    const QByteArrayView message{reinterpret_cast<const char*>(&counter), sizeof(counter)};
+    const QByteArrayView key{reinterpret_cast<const char*>(secret.data()),
+                             static_cast<qsizetype>(secret.size())};
+    const auto digest = QMessageAuthenticationCode::hash(message, key, QCryptographicHash::Sha1);
+    const auto offset = static_cast<unsigned char>(digest.back()) & 0x0fu;
+    const auto binary = qFromBigEndian<quint32>(digest.constData() + offset) & 0x7fffffffu;
+    return QStringLiteral("%1").arg(binary % 1000000u, 6, 10, QLatin1Char('0'));
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto syncLiveVault(SyncClient& client, const char* action) -> void
+  {
+    liveWait("the automatic sync to finish", [&]() -> bool { return !client.busy(); });
+    liveCall(action, [&](SyncClient::Done done) -> void { client.syncNow(std::move(done)); });
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto liveTitle(const Session& vault, const QString& id) -> QVariant
+  {
+    const auto entry = vault.entry(id);
+    return entry.value(QStringLiteral("title"));
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto joinLiveVault(LiveDevice& first, LiveDevice& second, const QString& registrationInvite)
+      -> void
+  {
+    INFO("Create the first vault, enroll its authenticator and join from the second device");
+    REQUIRE(first.vault.create(password, password));
+    liveCall("create account", [&](SyncClient::Done done) -> void
+    { first.client.createAccount(registrationInvite, std::move(done)); });
+    const auto setup = liveCall("begin MFA", [&](SyncClient::Done done) -> void
+    { first.client.beginMfa(std::move(done)); });
+    const auto secret = decodeSecret(setup.data[QStringLiteral("secret")]);
+
+    const auto usedStep = totpStep();
+    const auto code = liveTotp(secret, usedStep);
+    liveCall("confirm MFA", [&](SyncClient::Done done) -> void
+    { first.client.confirmMfa(code, std::move(done)); });
+    REQUIRE(first.vault.saveEntry({}, QStringLiteral("First entry"), {}, {}, {}, {}));
+    REQUIRE(first.vault.saveEntry({}, QStringLiteral("Second entry"), {}, {}, {}, {}));
+    syncLiveVault(first.client, "upload the initial vault");
+    REQUIRE(first.client.synced());
+
+    const auto pair = liveCall("get pairing code", [&](SyncClient::Done done) -> void
+    { first.client.pairingCode(std::move(done)); });
+    const auto pairing = pair.data[QStringLiteral("code")].toString();
+    liveWait("the next authenticator time step", [&]() -> bool { return totpStep(1) > usedStep; });
+    const auto joinCode = liveTotp(secret, totpStep());
+    liveCall("register the second device and download", [&](SyncClient::Done done) -> void
+    { second.client.join(pairing, SyncClient::Factor::Totp, joinCode, std::move(done)); });
+
+    REQUIRE(second.client.unlockJoinedVault(password));
+    REQUIRE(rowCount(second.vault) == 2);
+    const auto initialId = entryId(first.vault, 0);
+    const auto initialTitle = liveTitle(first.vault, initialId);
+    REQUIRE(liveTitle(second.vault, initialId) == initialTitle);
+
+    syncLiveVault(second.client, "sync after joining");
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto mergeLiveEdits(LiveDevice& first, LiveDevice& second) -> void
+  {
+    const auto before = QDateTime::currentSecsSinceEpoch();
+    liveWait("a newer vault edit timestamp",
+             [&]() -> bool { return QDateTime::currentSecsSinceEpoch() > before; });
+
+    const auto firstId = entryId(first.vault, 0);
+    const auto secondId = entryId(first.vault, 1);
+    const auto firstEdit = QStringLiteral("First entry edited on A");
+    const auto secondEdit = QStringLiteral("Second entry edited on B");
+    REQUIRE(first.vault.saveEntry(firstId, firstEdit, {}, {}, {}, {}));
+    syncLiveVault(first.client, "upload device A's edit");
+    REQUIRE(second.vault.saveEntry(secondId, secondEdit, {}, {}, {}, {}));
+    syncLiveVault(second.client, "merge and upload device B's edit");
+
+    syncLiveVault(first.client, "fetch both edits on device A");
+    CHECK(rowCount(first.vault) == 2);
+    CHECK(rowCount(second.vault) == 2);
+    CHECK(liveTitle(first.vault, firstId) == firstEdit);
+    CHECK(liveTitle(first.vault, secondId) == secondEdit);
+    CHECK(liveTitle(second.vault, firstId) == firstEdit);
+    CHECK(liveTitle(second.vault, secondId) == secondEdit);
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto removeLiveDevice(LiveDevice& first, LiveDevice& second) -> void
+  {
+    const auto device = second.client.deviceId();
+    liveCall("remove device B", [&](SyncClient::Done done) -> void
+    { first.client.removeDevice(device, std::move(done)); });
+    const auto rejected = liveCall("sync the removed device", [&](SyncClient::Done done) -> void
+    { second.client.syncNow(std::move(done)); }, false);
+    CHECK(rejected.status == 401);
+    CHECK(rejected.error == QStringLiteral("This device is no longer registered, "
+                                           "or the sync account was deleted."));
+
+    liveCall("delete the sync account", [&](SyncClient::Done done) -> void
+    { first.client.deleteAccount(std::move(done)); });
+    CHECK_FALSE(first.client.configured());
   }
 
   struct Fixture
@@ -322,6 +509,31 @@ namespace
     CHECK(view.pairingExpires() == 0);
     CHECK(devices.isEmpty());
   }
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("live two-device sync", "[live-sync]")
+{
+  const auto url = qEnvironmentVariable("EPM_LIVE_SYNC_URL");
+  const auto registrationInvite = qEnvironmentVariable("EPM_LIVE_SYNC_INVITE");
+  const bool missingUrl = url.isEmpty();
+  if (missingUrl || registrationInvite.isEmpty())
+  {
+    SKIP("Set EPM_LIVE_SYNC_URL and EPM_LIVE_SYNC_INVITE to run the live sync test.");
+  }
+
+  int argc = 1;
+  char name[] = "test";
+  char* argv[] = {name, nullptr};
+  const QCoreApplication app{argc, argv};
+  const QUrl originUrl{url, QUrl::StrictMode};
+  LiveDevice first{originUrl};
+  LiveDevice second{originUrl};
+
+  joinLiveVault(first, second, registrationInvite);
+  mergeLiveEdits(first, second);
+  removeLiveDevice(first, second);
 }
 
 // -------------------------------------------------------------------------------------------------

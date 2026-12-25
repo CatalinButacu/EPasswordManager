@@ -39,6 +39,7 @@ target_link_libraries(epm_app_core PUBLIC Qt6::Core Qt6::Gui Qt6::Network
     unofficial::nayuki-qr-code-generator::nayuki-qr-code-generator)
 
 qt_add_executable(epm_app source/main.cpp)
+target_compile_definitions(epm_app PRIVATE EPM_TEST_PROFILE=$<BOOL:${EPM_TEST_PROFILE}>)
 set_source_files_properties(source/main.cpp PROPERTIES COMPILE_DEFINITIONS
   "EPM_UPDATE_PUBLIC_KEY=\"${EPM_UPDATE_PUBLIC_KEY}\";EPM_APP_VERSION=\"${CMAKE_PROJECT_VERSION}\";EPM_APP_NAME=\"${EPM_INSTALL_NAME}\"")
 set_target_properties(epm_app PROPERTIES OUTPUT_NAME EPasswordManager WIN32_EXECUTABLE ON)

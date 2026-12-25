@@ -5,6 +5,7 @@
 #include <epm/app/update_checker.hpp>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QNetworkAccessManager>
@@ -93,7 +94,69 @@ namespace
       updates.start();
     }
   }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto dataDirectoryOverride() -> QString
+  {
+    if constexpr (EPM_TEST_PROFILE)
+    {
+      return qEnvironmentVariable("EPM_DATA_DIR");
+    }
+    return {};
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto makeSettings(const QString& directory) -> QSettings
+  {
+    if (directory.isEmpty())
+    {
+      return QSettings{};
+    }
+    const auto path = QDir{directory}.filePath(QStringLiteral("settings.ini"));
+    return QSettings{path, QSettings::IniFormat};
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto runApp(QGuiApplication& application, const QString& profileDirectory) -> int
+  {
+    const bool useDefault = profileDirectory.isEmpty();
+    const auto directory = useDefault
+        ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        : profileDirectory;
+    Session session{QDir{directory}.filePath(QStringLiteral("vault.epmv"))};
+
+    ActivityFilter activity{session};
+    application.installEventFilter(&activity);
+    QObject::connect(&application, &QGuiApplication::applicationStateChanged, &session,
+                     [&session](Qt::ApplicationState state) -> void
+                     { lockOnSuspend(session, state); });
+
+    AutoType autoType{session};
+    auto settings = makeSettings(profileDirectory);
+    QNetworkAccessManager network;
+    SyncClient sync{session, SyncClient::networkTransport(network)};
+    SyncView syncView{sync, session};
+    QObject::connect(&application, &QGuiApplication::applicationStateChanged, &sync,
+                     [&sync](Qt::ApplicationState state) -> void
+                     { syncOnActivation(sync, state); });
+
+    UpdateChecker updates{settings, QStringLiteral(EPM_UPDATE_PUBLIC_KEY),
+                          QStringLiteral(EPM_APP_VERSION), UpdateChecker::networkFetch(network),
+                          UpdateChecker::networkDownload(network)};
+    QObject::connect(&updates, &UpdateChecker::aboutToInstall, &session, &Session::lock);
+    QObject::connect(&updates, &UpdateChecker::quitRequested, &application,
+                     &QCoreApplication::quit);
+
+    QQmlApplicationEngine engine;
+    loadUi(engine, application, session, autoType, updates, syncView);
+    return QGuiApplication::exec();
+  }
 }
+
+// -------------------------------------------------------------------------------------------------
 
 auto main(int argc, char* argv[]) -> int
 {
@@ -102,33 +165,14 @@ auto main(int argc, char* argv[]) -> int
   QGuiApplication::setOrganizationName(QStringLiteral(EPM_APP_NAME));
   QQuickStyle::setStyle(QStringLiteral("Basic"));
 
-  QString vaultPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-  vaultPath += QStringLiteral("/vault.epmv");
-  Session session{vaultPath};
-
-  ActivityFilter activity{session};
-  application.installEventFilter(&activity);
-  QObject::connect(&application, &QGuiApplication::applicationStateChanged, &session,
-                   [&session](Qt::ApplicationState state) -> void
-                   { lockOnSuspend(session, state); });
-
-  AutoType autoType{session};
-
-  QSettings settings;
-  QNetworkAccessManager network;
-  SyncClient sync{session, SyncClient::networkTransport(network)};
-  SyncView syncView{sync, session};
-  QObject::connect(&application, &QGuiApplication::applicationStateChanged, &sync,
-                   [&sync](Qt::ApplicationState state) -> void
-                   { syncOnActivation(sync, state); });
-
-  UpdateChecker updates{settings, QStringLiteral(EPM_UPDATE_PUBLIC_KEY),
-                        QStringLiteral(EPM_APP_VERSION), UpdateChecker::networkFetch(network),
-                        UpdateChecker::networkDownload(network)};
-  QObject::connect(&updates, &UpdateChecker::aboutToInstall, &session, &Session::lock);
-  QObject::connect(&updates, &UpdateChecker::quitRequested, &application, &QCoreApplication::quit);
-
-  QQmlApplicationEngine engine;
-  loadUi(engine, application, session, autoType, updates, syncView);
-  return QGuiApplication::exec();
+  const auto profileDirectory = dataDirectoryOverride();
+  if (!profileDirectory.isEmpty())
+  {
+    if (!QDir{}.mkpath(profileDirectory))
+    {
+      qCritical("Could not create the EPM_DATA_DIR profile directory.");
+      return 1;
+    }
+  }
+  return runApp(application, profileDirectory);
 }
