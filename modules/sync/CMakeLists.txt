@@ -8,7 +8,12 @@ if(NOT TARGET epm::crypto)
 endif()
 
 find_package(nlohmann_json CONFIG REQUIRED)
-find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+if(ANDROID)
+  set(epm_sync_openssl epm::android_crypto)
+else()
+  find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+  set(epm_sync_openssl OpenSSL::Crypto)
+endif()
 
 epm_module(sync
   MODULES
@@ -27,7 +32,7 @@ epm_module(sync
     tests/server_test.cpp
     tests/lambda_test.cpp)
 target_link_libraries(epm_sync PUBLIC epm::crypto)
-target_link_libraries(epm_sync PRIVATE OpenSSL::Crypto $<BUILD_LOCAL_INTERFACE:nlohmann_json::nlohmann_json>)
+target_link_libraries(epm_sync PRIVATE ${epm_sync_openssl} $<BUILD_LOCAL_INTERFACE:nlohmann_json::nlohmann_json>)
 if(TARGET epm_sync_tests)
   target_link_libraries(epm_sync_tests PRIVATE nlohmann_json::nlohmann_json)
 endif()

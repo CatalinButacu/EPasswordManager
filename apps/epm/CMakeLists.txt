@@ -47,7 +47,10 @@ if(ANDROID)
   set_target_properties(epm_app PROPERTIES
     QT_ANDROID_PACKAGE_NAME org.epasswordmanager.app
     QT_ANDROID_VERSION_NAME ${CMAKE_PROJECT_VERSION}
-    QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android)
+    QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android
+    QT_ANDROID_EXTRA_LIBS "$<TARGET_FILE:epm::android_crypto>;$<TARGET_FILE:epm::android_ssl>")
+  target_link_libraries(epm_app PRIVATE epm::android_crypto)
+  add_dependencies(epm_app epm::android_ssl)
   qt_import_plugins(epm_app
     EXCLUDE_BY_TYPE qmltooling
     INCLUDE_BY_TYPE platforms Qt6::QAndroidIntegrationPlugin imageformats Qt6::QSvgPlugin)

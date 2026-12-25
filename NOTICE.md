@@ -13,7 +13,7 @@ Source code: https://github.com/CatalinButacu/EPasswordManager
 | ----------------- | --------------------------------------- | --------- | ------------------------------------- |
 | Qt 6.12.1          | App framework, shipped as separate DLLs | LGPL-3.0  | `licenses/LGPL-3.0.txt` and `LICENSE` |
 | libsodium         | Cryptography, linked into the program   | ISC       | `licenses/libsodium-ISC.txt`          |
-| OpenSSL           | Multi-lane Argon2id and sync sign-in codes, linked into the program | Apache-2.0 | `licenses/OpenSSL-Apache-2.0.txt` |
+| OpenSSL           | Multi-lane Argon2id and sync sign-in codes; also HTTPS on Android, where the libraries are shared | Apache-2.0 | `licenses/OpenSSL-Apache-2.0.txt` |
 | nlohmann/json     | Sync messages, linked into the program  | MIT       | `licenses/nlohmann-json-MIT.txt`      |
 | Nayuki QR Code generator | Authenticator setup QR codes, linked into the program | MIT | `licenses/Nayuki-QR-Code-MIT.txt` |
 | EFF Long Wordlist | Passphrase generator                    | CC BY 4.0 | `licenses/EFF-wordlist-NOTICE.md`     |

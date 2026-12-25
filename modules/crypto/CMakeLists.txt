@@ -7,7 +7,31 @@ if(NOT TARGET epm::contracts)
   find_package(epm_contracts 0.1 CONFIG REQUIRED)
 endif()
 find_package(unofficial-sodium CONFIG REQUIRED)
-find_package(OpenSSL 3.2 REQUIRED COMPONENTS Crypto)
+
+set(epm_crypto_openssl OpenSSL::Crypto)
+if(ANDROID)
+  find_package(OpenSSL 3.2 REQUIRED COMPONENTS SSL Crypto)
+
+  set(openssl_stub ${CMAKE_CURRENT_BINARY_DIR}/openssl_stub.cpp)
+  file(GENERATE OUTPUT "${openssl_stub}" CONTENT "")
+  add_library(epm_android_crypto SHARED "${openssl_stub}")
+  add_library(epm_android_ssl SHARED "${openssl_stub}")
+  add_library(epm::android_crypto ALIAS epm_android_crypto)
+  add_library(epm::android_ssl ALIAS epm_android_ssl)
+  set_target_properties(epm_android_crypto PROPERTIES OUTPUT_NAME crypto_3 EXPORT_NAME android_crypto)
+  set_target_properties(epm_android_ssl PROPERTIES OUTPUT_NAME ssl_3 EXPORT_NAME android_ssl)
+
+  target_include_directories(epm_android_crypto INTERFACE
+    $<TARGET_PROPERTY:OpenSSL::Crypto,INTERFACE_INCLUDE_DIRECTORIES>)
+  target_link_libraries(epm_android_crypto PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,OpenSSL::Crypto>")
+  # Use only the SSL archive: OpenSSL::SSL would pull in the static crypto archive.
+  target_link_libraries(epm_android_ssl PRIVATE
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,$<TARGET_FILE:OpenSSL::SSL>>" epm_android_crypto)
+  install(TARGETS epm_android_crypto epm_android_ssl EXPORT epm_crypto_targets)
+  set(epm_crypto_openssl epm::android_crypto)
+else()
+  find_package(OpenSSL 3.2 REQUIRED COMPONENTS Crypto)
+endif()
 
 epm_module(crypto
   MODULES
@@ -42,10 +66,10 @@ epm_module(crypto
     tests/secret_buffer_test.cpp
     tests/secret_text_test.cpp
     tests/sign_test.cpp)
-target_link_libraries(epm_crypto PUBLIC epm::contracts PRIVATE unofficial-sodium::sodium OpenSSL::Crypto)
+target_link_libraries(epm_crypto PUBLIC epm::contracts PRIVATE unofficial-sodium::sodium ${epm_crypto_openssl})
 
 if(BUILD_TESTING)
-  target_link_libraries(epm_crypto_tests PRIVATE OpenSSL::Crypto)
+  target_link_libraries(epm_crypto_tests PRIVATE ${epm_crypto_openssl})
 
   add_executable(epm_crypto_kdf_benchmark tests/kdf_benchmark.cpp)
   target_link_libraries(epm_crypto_kdf_benchmark PRIVATE epm::crypto)
