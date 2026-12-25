@@ -1,7 +1,7 @@
 # End-to-end check of the sync server through the local floci function URL, with signed requests.
-import base64, hashlib, hmac, json, os, sys, time, urllib.request, urllib.error
+import base64, json, os, sys, time
 from nacl.signing import SigningKey
-BASE = "http://127.0.0.1:4566"; HOST = os.environ["URL_HOST"]
+from sync_test_helpers import public_key as pub, signed_request, totp
 invites = [code.strip() for code in os.environ.get("EPM_INVITES", "").split(",") if code.strip()]
 if not invites:
     sys.exit("EPM_INVITES must contain at least one unused invite")
@@ -10,14 +10,7 @@ def call(key, method, path, body=None, account=None, device=None, t=None):
     data = b"" if body is None else json.dumps(body).encode()
     if t is None:
         clock[0] += 1; t = clock[0]
-    msg = f"EPM-SYNC-1\n{method}\n{path}\n{t}\n{hashlib.sha256(data).hexdigest()}".encode()
-    h = {"Host": HOST, "Content-Type": "application/json", "X-EPM-Time": str(t),
-         "X-EPM-Signature": base64.b64encode(key.sign(msg).signature).decode()}
-    if account: h["X-EPM-Account"] = account; h["X-EPM-Device"] = device
-    req = urllib.request.Request(BASE + path, data=data if method in ("POST", "PUT") else None, method=method, headers=h)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r: status, text = r.status, r.read().decode()
-    except urllib.error.HTTPError as e: status, text = e.code, e.read().decode()
+    status, text = signed_request(key, method, path, t, data, account, device)
     return status, (json.loads(text) if text else None), t
 fails = 0
 def check(name, got, want):
@@ -25,14 +18,7 @@ def check(name, got, want):
     ok = got == want; fails += not ok
     print(("PASS " if ok else "FAIL ") + f"{name}: {got}" + ("" if ok else f" (want {want})"))
 
-def totp(secret, step):
-    digest = hmac.digest(base64.b32decode(secret), step.to_bytes(8, "big"), "sha1")
-    offset = digest[-1] & 15
-    value = int.from_bytes(digest[offset:offset + 4], "big") & 0x7fffffff
-    return f"{value % 1000000:06d}"
-
 a = SigningKey.generate(); b = SigningKey.generate()
-pub = lambda k: base64.b64encode(bytes(k.verify_key)).decode()
 s, r, _ = call(a, "POST", "/v1/accounts", {"device_key": pub(a), "invite": invites[0]}); check("create account", s, 201)
 acct, dev_a = r["account"], r["device"]
 s, _, _ = call(b, "POST", "/v1/accounts", {"device_key": pub(b), "invite": invites[0]}); check("invite used twice", s, 403)

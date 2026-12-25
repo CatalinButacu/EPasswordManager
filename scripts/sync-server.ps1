@@ -1,10 +1,10 @@
 param(
   [Parameter(Mandatory = $true, Position = 0)]
-  [ValidateSet('image', 'build', 'test', 'deploy-local', 'e2e', 'invite')]
+  [ValidateSet('image', 'build', 'test', 'deploy-local', 'e2e', 'invite', 'load')]
   [string]$Action,
 
   [ValidateRange(1, 2147483647)]
-  [int]$Count = 1
+  [int]$Count = $(if ($Action -eq 'load') { 1000 } else { 1 })
 )
 
 $ErrorActionPreference = 'Continue'
@@ -53,6 +53,16 @@ function New-LocalInvite([int]$Amount) {
   }
 }
 
+function Get-LocalFunctionHost {
+  $url = podman run --rm --network container:floci -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test `
+    docker.io/amazon/aws-cli:latest --endpoint-url http://127.0.0.1:4566 --region us-east-1 `
+    lambda get-function-url-config --function-name epm-sync --query FunctionUrl --output text
+  if ($LASTEXITCODE -ne 0 -or -not $url) {
+    throw 'Failed to read the function URL from local floci.'
+  }
+  ([Uri]$url.Trim()).Authority
+}
+
 Push-Location $root
 try {
   switch ($Action) {
@@ -79,17 +89,17 @@ try {
       New-LocalInvite $Count
     }
     'e2e' {
-      $url = podman run --rm --network container:floci -e AWS_ACCESS_KEY_ID=test -e AWS_SECRET_ACCESS_KEY=test `
-        docker.io/amazon/aws-cli:latest --endpoint-url http://127.0.0.1:4566 --region us-east-1 `
-        lambda get-function-url-config --function-name epm-sync --query FunctionUrl --output text
-      if ($LASTEXITCODE -ne 0 -or -not $url) {
-        throw 'Failed to read the function URL from local floci.'
-      }
-      $hostName = ([Uri]$url.Trim()).Authority
+      $hostName = Get-LocalFunctionHost
       $invites = @(New-LocalInvite 1) -join ','
       podman run --rm --network container:floci -v "${root}:/src" -e "URL_HOST=$hostName" `
         -e "EPM_INVITES=$invites" `
-        docker.io/library/python:3.13-slim sh -c 'pip install -q pynacl && python /src/deploy/sync-server/e2e_test.py'
+        docker.io/library/python:3.13-slim sh -c 'pip install -q pynacl && python -B /src/deploy/sync-server/e2e_test.py'
+    }
+    'load' {
+      $hostName = Get-LocalFunctionHost
+      podman run --rm --network container:floci -v "${root}:/src" -e "URL_HOST=$hostName" `
+        docker.io/library/python:3.13-slim sh -c `
+        'pip install -q pynacl boto3 && python -B /src/deploy/sync-server/load_test.py --accounts "$1"' load $Count
     }
   }
   exit $LASTEXITCODE
