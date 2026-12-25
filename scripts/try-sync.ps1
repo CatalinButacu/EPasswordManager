@@ -1,10 +1,13 @@
 param(
   [switch]$LiveTest,
+  [ValidatePattern('^https://')]
+  [string]$Url,
   [ValidateRange(1, 65535)]
   [int]$Port = 8765
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Url -and $LiveTest) { throw '-LiveTest runs against the local emulator only.' }
 $root = Split-Path -Parent $PSScriptRoot
 $build = 'build\windows\TestProfile'
 $proxy = $null
@@ -60,23 +63,28 @@ try {
   & cmake --build $build
   if ($LASTEXITCODE -ne 0) { throw 'Could not build the test profile.' }
 
-  $functionHost = Get-FunctionHost
-  if (Test-ProxyPort) { throw "Proxy port $Port is in use; choose a different -Port." }
-  $python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
-  $proxy = Start-Process -FilePath $python -ArgumentList "`"$PSScriptRoot\sync-proxy.py`" $Port $functionHost" `
-    -NoNewWindow -PassThru
-  $deadline = [Diagnostics.Stopwatch]::StartNew()
-  while (-not (Test-ProxyPort)) {
-    if ($proxy.HasExited -or $deadline.Elapsed.TotalSeconds -gt 5) {
-      throw "The local sync proxy did not start on port $Port."
-    }
-    Start-Sleep -Milliseconds 100
+  if ($Url) {
+    $env:EPM_SYNC_BASE_URL = $Url.TrimEnd('/')
   }
-  if ($proxy.HasExited) { throw 'The local sync proxy exited during startup.' }
+  else {
+    $functionHost = Get-FunctionHost
+    if (Test-ProxyPort) { throw "Proxy port $Port is in use; choose a different -Port." }
+    $python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+    $proxy = Start-Process -FilePath $python -ArgumentList "`"$PSScriptRoot\sync-proxy.py`" $Port $functionHost" `
+      -NoNewWindow -PassThru
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
+    while (-not (Test-ProxyPort)) {
+      if ($proxy.HasExited -or $deadline.Elapsed.TotalSeconds -gt 5) {
+        throw "The local sync proxy did not start on port $Port."
+      }
+      Start-Sleep -Milliseconds 100
+    }
+    if ($proxy.HasExited) { throw 'The local sync proxy exited during startup.' }
 
-  $env:EPM_SYNC_BASE_URL = "http://127.0.0.1:$Port"
-  $invite = & "$PSScriptRoot\sync-server.ps1" invite
-  if ($LASTEXITCODE -ne 0 -or -not $invite) { throw 'Could not get a local sync invite.' }
+    $env:EPM_SYNC_BASE_URL = "http://127.0.0.1:$Port"
+    $invite = & "$PSScriptRoot\sync-server.ps1" invite
+    if ($LASTEXITCODE -ne 0 -or -not $invite) { throw 'Could not get a local sync invite.' }
+  }
 
   if ($LiveTest) {
     $env:EPM_LIVE_SYNC_URL = $env:EPM_SYNC_BASE_URL
@@ -94,7 +102,12 @@ try {
   $env:EPM_DATA_DIR = Join-Path $root "build\try-sync\b\$run"
   Write-Host "Window B profile: $env:EPM_DATA_DIR"
   $second = Start-Process -FilePath $app -PassThru
-  Write-Host "Local single-use invite: $invite"
+  if ($Url) {
+    Write-Host 'Make an invite in AWS CloudShell: bash aws-deploy.sh invite 1'
+  }
+  else {
+    Write-Host "Local single-use invite: $invite"
+  }
   Write-Host 'In A: Create a vault, open Sync, create a sync account with the invite, and set up the authenticator.'
   Write-Host 'Save the recovery code, add an entry, then use Sync now and Add a device to get a pairing code.'
   Write-Host 'In B: Choose Add this device to my account. Enter the pairing code and a fresh authenticator code.'
