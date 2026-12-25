@@ -8,7 +8,6 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
-#include <QProcess>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
@@ -24,7 +23,14 @@
 #include <utility>
 
 #ifdef Q_OS_WIN
+#include <QProcess>
 #include <windows.h>
+#endif
+
+#ifdef Q_OS_ANDROID
+#include <QCoreApplication>
+#include <QJniObject>
+#include <QMetaObject>
 #endif
 
 import epm.update;
@@ -35,6 +41,89 @@ using epm::app::UpdateChecker;
 
 namespace
 {
+#ifdef Q_OS_ANDROID
+  constexpr auto androidInstaller = "org/epasswordmanager/app/UpdateInstaller";
+  jlong installToken = 0;
+  UpdateChecker::InstallDone pendingInstall;
+
+  auto checkAndroidPermission() -> bool
+  {
+    const auto context = QNativeInterface::QAndroidApplication::context();
+    return QJniObject::callStaticMethod<jboolean>(androidInstaller, "checkPermission",
+                                                 "(Landroid/content/Context;)Z",
+                                                 context.object<jobject>());
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto stageAndroidInstall(const QString& path, UpdateChecker::InstallDone done) -> void
+  {
+    const auto context = QNativeInterface::QAndroidApplication::context();
+    const auto apk = QJniObject::fromString(path);
+    const bool committed = QJniObject::callStaticMethod<jboolean>(
+        androidInstaller, "install", "(Landroid/content/Context;Ljava/lang/String;J)Z",
+        context.object<jobject>(), apk.object<jstring>(), ++installToken);
+
+    if (committed)
+    {
+      pendingInstall = std::move(done);
+    }
+    else
+    {
+      done(UpdateChecker::InstallResult::failed);
+    }
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto deliverAndroidResult(jlong token, jint status) -> void
+  {
+    if (token != installToken || !pendingInstall)
+    {
+      return;
+    }
+    auto done = std::exchange(pendingInstall, {});
+    if (status == 0)
+    {
+      done(UpdateChecker::InstallResult::success);
+    }
+    else
+    {
+      done(status == 1 ? UpdateChecker::InstallResult::cancelled
+                       : UpdateChecker::InstallResult::failed);
+    }
+  }
+
+  // -----------------------------------------------------------------------------------------------
+#endif
+
+  auto platformLauncher(UpdateChecker::Launcher launcher) -> UpdateChecker::Launcher
+  {
+#ifdef Q_OS_WIN
+    if (!launcher)
+    {
+      return [](const QString& path, const QStringList& arguments) -> bool
+      { return QProcess::startDetached(path, arguments); };
+    }
+#endif
+    return launcher;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto platformInstaller(UpdateChecker::AsyncInstaller installer) -> UpdateChecker::AsyncInstaller
+  {
+#ifdef Q_OS_ANDROID
+    if (!installer.install)
+    {
+      return {checkAndroidPermission, stageAndroidInstall};
+    }
+#endif
+    return installer;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
   auto isHexDigit(char ch) -> bool
   {
     return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
@@ -229,10 +318,10 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
+#ifdef Q_OS_WIN
   auto launchVerified(const QString& path, qint64 size, const QByteArray& sha256,
                       const UpdateChecker::Launcher& launcher) -> QString
   {
-#ifdef Q_OS_WIN
     const auto nativeSeparators = QDir::toNativeSeparators(path);
     const auto nativePath = nativeSeparators.toStdWString();
     const HANDLE handle = CreateFileW(nativePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
@@ -242,7 +331,6 @@ namespace
       return UpdateChecker::tr("Could not verify the update installer before launching it.");
     }
     const std::unique_ptr<void, decltype(&CloseHandle)> holdFile{handle, &CloseHandle};
-#endif
 
     if (!matchesInstaller(path, size, sha256))
     {
@@ -255,6 +343,7 @@ namespace
   }
 
   // -----------------------------------------------------------------------------------------------
+#endif
 
   auto bytesOf(const QByteArray& data) -> std::span<const std::byte>
   {
@@ -435,6 +524,22 @@ namespace
   }
 }
 
+#ifdef Q_OS_ANDROID
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_epasswordmanager_app_UpdateInstaller_reportResult(
+    JNIEnv*, jclass, jlong token, jint status)
+{
+  auto* app = QCoreApplication::instance();
+  if (!app)
+  {
+    return JNI_FALSE;
+  }
+  return QMetaObject::invokeMethod(
+      app, [token, status]() -> void { deliverAndroidResult(token, status); },
+      Qt::QueuedConnection);
+}
+#endif
+
 struct UpdateChecker::State
 {
   using Checker = QPointer<UpdateChecker>;
@@ -449,23 +554,23 @@ struct UpdateChecker::State
       -> void;
   static auto installProgress(const Checker& self, qreal value) -> void;
   static auto startInstall(UpdateChecker& checker, InstallerTarget target) -> void;
+#ifdef Q_OS_WIN
+  static auto launchAndQuit(const Checker& self, InstallerTarget file, const QString& path,
+                            qint64 size, const QByteArray& sha256) -> void;
+#endif
+  static auto installAsync(const Checker& self, InstallerTarget file, qint64 size,
+                           const QByteArray& sha256) -> void;
   static auto finishInstall(const Checker& self, InstallerTarget file, const QString& path,
                             qint64 size, const QByteArray& sha256, bool downloaded) -> void;
 };
 
 UpdateChecker::UpdateChecker(QSettings& settings, QString publicKeyHex, QString currentVersion,
                              Fetch fetch, Download download, Launcher launcher,
-                             QString dataLocation)
+                             QString dataLocation, AsyncInstaller asyncInstaller)
     : settings_{settings}, fetch_{std::move(fetch)}, download_{std::move(download)},
-      launcher_{std::move(launcher)}
+      launcher_{platformLauncher(std::move(launcher))},
+      asyncInstaller_{platformInstaller(std::move(asyncInstaller))}
 {
-  if (!launcher_)
-  {
-    launcher_ = [](const QString& path, const QStringList& arguments) -> bool
-    {
-      return QProcess::startDetached(path, arguments);
-    };
-  }
   if (dataLocation.isEmpty())
   {
     dataLocation = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
@@ -559,7 +664,7 @@ auto UpdateChecker::canInstall() const -> bool
 #ifdef Q_OS_WIN
   return true;
 #else
-  return false;
+  return static_cast<bool>(asyncInstaller_.install);
 #endif
 }
 
@@ -736,7 +841,12 @@ auto UpdateChecker::start() -> void
   if (supported && safeDirectory(updatesPath_))
   {
     const QDir updates{updatesPath_};
-    for (const auto& name : updates.entryList(QDir::Files | QDir::Hidden | QDir::System))
+    constexpr auto flags = QDir::Files | QDir::Hidden | QDir::System;
+    const QStringList filters = asyncInstaller_.install
+        ? QStringList{QStringLiteral("update.*.apk")} : QStringList{};
+    const auto names = updates.entryList(filters, flags);
+
+    for (const auto& name : names)
     {
       removeInstaller(updates.filePath(name));
     }
@@ -747,21 +857,11 @@ auto UpdateChecker::start() -> void
 
 // -------------------------------------------------------------------------------------------------
 
-auto UpdateChecker::State::finishInstall(const Checker& self, InstallerTarget file,
+#ifdef Q_OS_WIN
+auto UpdateChecker::State::launchAndQuit(const Checker& self, InstallerTarget file,
                                          const QString& path, qint64 size,
-                                         const QByteArray& sha256, bool downloaded) -> void
+                                         const QByteArray& sha256) -> void
 {
-  if (!self || !file)
-  {
-    return;
-  }
-  if (!downloaded || !matchesInstaller(path, size, sha256))
-  {
-    file.reset();
-    self->installFailed(downloadFailure(downloaded));
-    return;
-  }
-
   emit self->aboutToInstall();
   if (!self)
   {
@@ -784,6 +884,67 @@ auto UpdateChecker::State::finishInstall(const Checker& self, InstallerTarget fi
   {
     emit self->quitRequested();
   }
+}
+#endif
+
+// -------------------------------------------------------------------------------------------------
+
+auto UpdateChecker::State::finishInstall(const Checker& self, InstallerTarget file,
+                                         const QString& path, qint64 size,
+                                         const QByteArray& sha256, bool downloaded) -> void
+{
+  if (!self || !file)
+  {
+    return;
+  }
+  if (!downloaded || !matchesInstaller(path, size, sha256))
+  {
+    file.reset();
+    self->installFailed(downloadFailure(downloaded));
+    return;
+  }
+
+  if (self->asyncInstaller_.install)
+  {
+    installAsync(self, std::move(file), size, sha256);
+    return;
+  }
+
+#ifdef Q_OS_WIN
+  launchAndQuit(self, std::move(file), path, size, sha256);
+#endif
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto UpdateChecker::State::installAsync(const Checker& self, InstallerTarget file, qint64 size,
+                                        const QByteArray& sha256) -> void
+{
+  if (!self->checkInstallPermission())
+  {
+    return;
+  }
+  emit self->aboutToInstall();
+  if (!self)
+  {
+    return;
+  }
+
+  if (!matchesInstaller(file->path, size, sha256))
+  {
+    file.reset();
+    self->installFailed(tr("The update package changed before it could be installed."));
+    return;
+  }
+  const auto install = self->asyncInstaller_.install;
+
+  install(file->path, [self](InstallResult result) -> void
+          {
+            if (self)
+            {
+              self->finishAsyncInstall(result);
+            }
+          });
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -834,6 +995,11 @@ auto UpdateChecker::installUpdate() -> void
 
   error_.clear();
   progress_ = 0;
+  if (!checkInstallPermission())
+  {
+    return;
+  }
+
   if (!download_ || !prepareDirectory(updatesPath_))
   {
     installFailed(tr("Could not prepare the update download."));
@@ -842,7 +1008,10 @@ auto UpdateChecker::installUpdate() -> void
 
   auto target = std::make_shared<InstallerFile>();
   {
-    QTemporaryFile temporary{QDir{updatesPath_}.filePath(QStringLiteral("update.XXXXXX.exe"))};
+    const auto pattern = asyncInstaller_.install ? QStringLiteral("update.XXXXXX.apk")
+                                                 : QStringLiteral("update.XXXXXX.exe");
+
+    QTemporaryFile temporary{QDir{updatesPath_}.filePath(pattern)};
     if (!temporary.open())
     {
       installFailed(tr("Could not create the update installer file."));
@@ -852,6 +1021,38 @@ auto UpdateChecker::installUpdate() -> void
     temporary.setAutoRemove(false);
   }
   State::startInstall(*this, std::move(target));
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto UpdateChecker::checkInstallPermission() -> bool
+{
+  if (!asyncInstaller_.checkPermission || asyncInstaller_.checkPermission())
+  {
+    return true;
+  }
+  installFailed(tr("Allow this app to install unknown apps in Android settings, then try again."));
+  return false;
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto UpdateChecker::finishAsyncInstall(InstallResult result) -> void
+{
+  if (result != InstallResult::success)
+  {
+    const auto cancelled = tr("The update was cancelled.");
+    const auto failed = tr("Android could not install the update.");
+    installFailed(result == InstallResult::cancelled ? cancelled : failed);
+    return;
+  }
+
+  busy_ = false;
+  newVersion_.clear();
+  downloadUrl_.clear();
+  notesUrl_.clear();
+  emit updateChanged();
+  emit installChanged();
 }
 
 // -------------------------------------------------------------------------------------------------

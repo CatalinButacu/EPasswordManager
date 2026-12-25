@@ -76,14 +76,14 @@ ApplicationWindow {
     }
   }
 
-  // The app locks and quits when the download ends, so nothing may be edited while it runs.
+  // Keep edits disabled until the installer takes over or returns a result.
   Dialog {
     id: updateProgress
     anchors.centerIn: parent
     modal: true
     closePolicy: Popup.NoAutoClose
     visible: window.updates.busy
-    title: "Downloading the update"
+    title: Qt.platform.os === "android" ? "Updating the app" : "Downloading the update"
     width: Math.min(parent.width - 2 * Theme.space16, 420)
 
     ProgressBar {
@@ -96,7 +96,7 @@ ApplicationWindow {
     id: updateError
     anchors.centerIn: parent
     modal: true
-    title: "Update failed"
+    title: Qt.platform.os === "android" ? "App update" : "Update failed"
     standardButtons: Dialog.Ok
     width: Math.min(parent.width - 2 * Theme.space16, 420)
 

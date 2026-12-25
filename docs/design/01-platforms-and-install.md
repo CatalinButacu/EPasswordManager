@@ -133,7 +133,7 @@ original header layout and key derivation on open, save, backup, and sync.
 
 1. **Uninstall wipes the vault on iPad and Android.** The OS deletes app data. Export, backup or sync must exist before mobile ships. On iPad, data after the 7-day reinstall is not yet verified.
 2. **A lost Android keystore blocks updates.** A new key means uninstall, which means data loss. Back it up outside the repo. Never commit it.
-3. **No auto-update.** Updates are manual. Check the signature first.
+3. **In-app updates.** Windows and Android verify signed manifests and package hashes before installing on request. Android asks for system confirmation.
 4. **Qt license on iOS.** Qt is linked statically on iOS. LGPL then adds relinking duties. GPL-3 for this app avoids that. To verify against Qt licensing pages before the license decision.
 5. **Local toolchain.** To verify: vcpkg builds libsodium for x64-windows and arm64-android. Android needs a JDK in `tools/`.
 

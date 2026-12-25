@@ -36,9 +36,17 @@ namespace epm::app
     using Done = std::function<void(bool)>;
     using Download = std::function<void(const QUrl&, qint64, const QString&, Progress, Done)>;
     using Launcher = std::function<bool(const QString& path, const QStringList& arguments)>;
+    enum class InstallResult { success, cancelled, failed };
+    using InstallDone = std::function<void(InstallResult)>;
+    struct AsyncInstaller
+    {
+      std::function<bool()> checkPermission;
+      std::function<void(const QString&, InstallDone)> install;
+    };
 
     UpdateChecker(QSettings& settings, QString publicKeyHex, QString currentVersion, Fetch fetch,
-                  Download download = {}, Launcher launcher = {}, QString dataLocation = {});
+                  Download download = {}, Launcher launcher = {}, QString dataLocation = {},
+                  AsyncInstaller asyncInstaller = {});
     ~UpdateChecker() override;
     UpdateChecker(const UpdateChecker&) = delete;
     UpdateChecker(UpdateChecker&&) = delete;
@@ -78,12 +86,15 @@ namespace epm::app
     struct State;
 
     auto acceptUpdate(const QByteArray& manifest, const QByteArray& signature) -> void;
+    auto checkInstallPermission() -> bool;
+    auto finishAsyncInstall(InstallResult result) -> void;
     auto installFailed(QString message) -> void;
 
     QSettings& settings_;
     Fetch fetch_;
     Download download_;
     Launcher launcher_;
+    AsyncInstaller asyncInstaller_;
     std::unique_ptr<State> state_;
     QTimer timer_;
     QString newVersion_;

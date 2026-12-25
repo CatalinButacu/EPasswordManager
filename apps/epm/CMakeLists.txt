@@ -44,10 +44,32 @@ set_source_files_properties(source/main.cpp PROPERTIES COMPILE_DEFINITIONS
   "EPM_UPDATE_PUBLIC_KEY=\"${EPM_UPDATE_PUBLIC_KEY}\";EPM_APP_VERSION=\"${CMAKE_PROJECT_VERSION}\";EPM_APP_NAME=\"${EPM_INSTALL_NAME}\"")
 set_target_properties(epm_app PROPERTIES OUTPUT_NAME EPasswordManager WIN32_EXECUTABLE ON)
 if(ANDROID)
+  if(PROJECT_VERSION_MINOR GREATER 999 OR PROJECT_VERSION_PATCH GREATER 999)
+    message(FATAL_ERROR "Android version minor and patch must not exceed 999")
+  endif()
+  math(EXPR epm_android_version_code
+    "${PROJECT_VERSION_MAJOR} * 1000000 + ${PROJECT_VERSION_MINOR} * 1000 + ${PROJECT_VERSION_PATCH}")
+  if(epm_android_version_code LESS 1 OR epm_android_version_code GREATER 2100000000)
+    message(FATAL_ERROR "Project version is outside the Android versionCode range")
+  endif()
+
+  set(epm_android_package org.epasswordmanager.app)
+  if(EPM_TEST_PROFILE)
+    string(APPEND epm_android_package ".test")
+  endif()
+  set(epm_android_sources "${CMAKE_CURRENT_BINARY_DIR}/android-package")
+  configure_file(android/AndroidManifest.xml "${epm_android_sources}/AndroidManifest.xml" @ONLY)
+  file(GLOB_RECURSE epm_android_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/android"
+    CONFIGURE_DEPENDS android/src/* android/res/*)
+  foreach(file IN LISTS epm_android_files)
+    configure_file("android/${file}" "${epm_android_sources}/${file}" COPYONLY)
+  endforeach()
+
   set_target_properties(epm_app PROPERTIES
-    QT_ANDROID_PACKAGE_NAME org.epasswordmanager.app
+    QT_ANDROID_PACKAGE_NAME ${epm_android_package}
     QT_ANDROID_VERSION_NAME ${CMAKE_PROJECT_VERSION}
-    QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android
+    QT_ANDROID_VERSION_CODE ${epm_android_version_code}
+    QT_ANDROID_PACKAGE_SOURCE_DIR "${epm_android_sources}"
     QT_ANDROID_EXTRA_LIBS "$<TARGET_FILE:epm::android_crypto>;$<TARGET_FILE:epm::android_ssl>")
   target_link_libraries(epm_app PRIVATE epm::android_crypto)
   add_dependencies(epm_app epm::android_ssl)

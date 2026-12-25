@@ -1,5 +1,16 @@
 cmake_minimum_required(VERSION 3.28)
-project(EPasswordManager VERSION 0.1.0 LANGUAGES CXX)
+
+# A test build has its own vault folder, settings and installer, so it can never touch a real install.
+option(EPM_TEST_PROFILE "Build the app as a separate test product" OFF)
+set(epm_project_version 0.1.0)
+if(EPM_TEST_PROFILE)
+  set(EPM_TEST_VERSION "${epm_project_version}" CACHE STRING "Project version for update testing")
+  if(NOT EPM_TEST_VERSION MATCHES "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
+    message(FATAL_ERROR "EPM_TEST_VERSION must be a major.minor.patch version")
+  endif()
+  set(epm_project_version "${EPM_TEST_VERSION}")
+endif()
+project(EPasswordManager VERSION "${epm_project_version}" LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 include(EpmModules)
@@ -27,8 +38,6 @@ if(EPM_BUILD_SYNC_SERVER AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 option(EPM_BUILD_APP "Build the Qt app" ON)
-# A test build has its own vault folder, settings and installer, so it can never touch a real install.
-option(EPM_TEST_PROFILE "Build the app as a separate test product" OFF)
 set(epm_default_update_url "https://github.com/CatalinButacu/EPasswordManager/releases/latest/download")
 if(EPM_TEST_PROFILE)
   set(EPM_UPDATE_BASE_URL "${epm_default_update_url}" CACHE STRING "Update base URL for the test profile")

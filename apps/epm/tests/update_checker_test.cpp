@@ -68,7 +68,6 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
-#ifdef Q_OS_WIN
   auto writeFile(const QString& path, const QByteArray& content) -> void
   {
     QFile file{path};
@@ -78,6 +77,7 @@ namespace
     REQUIRE(file.flush());
   }
 
+#ifdef Q_OS_WIN
   struct InstallProbe
   {
     const QDir& directory;
@@ -140,6 +140,76 @@ namespace
     }
   };
 #endif
+
+  struct AsyncInstallProbe
+  {
+    const QByteArray payload{"verified update"};
+    QString path;
+    UpdateChecker::Done downloaded;
+    UpdateChecker::InstallDone installed;
+    bool allowed = true;
+    int downloads = 0;
+    int locks = 0;
+    int quits = 0;
+
+    auto download() -> UpdateChecker::Download
+    {
+      return [this](const QUrl&, qint64, const QString& target, UpdateChecker::Progress,
+                    UpdateChecker::Done done) -> void
+      {
+        ++downloads;
+        path = target;
+        writeFile(path, payload);
+        downloaded = std::move(done);
+      };
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    auto stage(const QString& target, UpdateChecker::InstallDone done) -> void
+    {
+      CHECK(locks == 1);
+      CHECK(target == path);
+      CHECK(QFileInfo::exists(path));
+      installed = std::move(done);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    auto installer() -> UpdateChecker::AsyncInstaller
+    {
+      return {[this]() -> bool { return allowed; },
+              [this](const QString& target, UpdateChecker::InstallDone done) -> void
+              { stage(target, std::move(done)); }};
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    auto observe(UpdateChecker& checker) -> void
+    {
+      QObject::connect(&checker, &UpdateChecker::aboutToInstall, &checker,
+                       [this]() -> void { ++locks; });
+      QObject::connect(&checker, &UpdateChecker::quitRequested, &checker,
+                       [this]() -> void { ++quits; });
+    }
+  };
+
+  auto packageManifest(const QByteArray& payload) -> QByteArray
+  {
+    const auto digest = QCryptographicHash::hash(payload, QCryptographicHash::Sha256);
+    const auto hash = digest.toHex();
+    const auto size = QByteArray::number(payload.size());
+#ifdef Q_OS_ANDROID
+    const QByteArray platform{"android"};
+    const QByteArray url{"https://example.com/update.apk"};
+#else
+    const QByteArray platform{"windows"};
+    const QByteArray url{"https://example.com/update.exe"};
+#endif
+
+    return QByteArray{"product=EPasswordManager\nversion=0.2.0\n"} + platform + "-url=" + url +
+        '\n' + platform + "-sha256=" + hash + '\n' + platform + "-size=" + size + '\n';
+  }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -490,4 +560,103 @@ TEST_CASE("self-update launches only the verified installer on request")
   }
 }
 #endif
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("asynchronous update installation reports final results without quitting")
+{
+  QTemporaryDir folder;
+  REQUIRE(folder.isValid());
+  QSettings settings{folder.filePath(QStringLiteral("updates.ini")), QSettings::IniFormat};
+  AsyncInstallProbe probe;
+  FakeFetch fake;
+  const auto manifest = packageManifest(probe.payload);
+  const auto keys = epm::crypto::make_sign_keys();
+  REQUIRE(keys.has_value());
+
+  const auto signature = epm::crypto::sign(keys->secret.bytes(), bytesOf(manifest));
+  REQUIRE(signature.has_value());
+  fake.replies.insert(QStringLiteral("manifest"), manifest);
+  fake.replies.insert(QStringLiteral("manifest.sig"), toByteArray(*signature));
+  UpdateChecker checker{settings, publicKeyHex(keys->public_key), QStringLiteral("0.1.0"),
+                        fake.fetch(), probe.download(), {}, folder.path(), probe.installer()};
+  probe.observe(checker);
+  checker.setEnabled(true);
+
+  SECTION("permission missing before download leaves the vault unlocked")
+  {
+    probe.allowed = false;
+    checker.installUpdate();
+    CHECK(probe.downloads == 0);
+    CHECK(probe.locks == 0);
+    CHECK_FALSE(checker.busy());
+    const auto error = checker.error();
+    CHECK_FALSE(error.isEmpty());
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  SECTION("permission revoked during download prevents locking or installing")
+  {
+    checker.installUpdate();
+    REQUIRE(probe.downloaded);
+    probe.allowed = false;
+    probe.downloaded(true);
+    CHECK(probe.locks == 0);
+    CHECK_FALSE(probe.installed);
+    CHECK_FALSE(checker.busy());
+
+    const auto error = checker.error();
+    CHECK_FALSE(error.isEmpty());
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  SECTION("only a final result ends the installation")
+  {
+    checker.installUpdate();
+    REQUIRE(probe.downloaded);
+    probe.downloaded(true);
+    REQUIRE(probe.installed);
+    CHECK(probe.path.endsWith(QStringLiteral(".apk")));
+    CHECK_FALSE(QFileInfo::exists(probe.path));
+    CHECK(checker.busy());
+
+    checker.installUpdate();
+    CHECK(probe.downloads == 1);
+
+    SECTION("success")
+    {
+      probe.installed(UpdateChecker::InstallResult::success);
+      const auto version = checker.newVersion();
+      const auto error = checker.error();
+      CHECK(version.isEmpty());
+      CHECK(error.isEmpty());
+      CHECK_FALSE(checker.busy());
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    SECTION("cancel")
+    {
+      probe.installed(UpdateChecker::InstallResult::cancelled);
+      CHECK(checker.error() == QStringLiteral("The update was cancelled."));
+      CHECK_FALSE(checker.busy());
+      checker.installUpdate();
+      CHECK(probe.downloads == 2);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    SECTION("failure")
+    {
+      probe.installed(UpdateChecker::InstallResult::failed);
+      CHECK(checker.error() == QStringLiteral("Android could not install the update."));
+      CHECK_FALSE(checker.busy());
+      const auto version = checker.newVersion();
+      CHECK_FALSE(version.isEmpty());
+    }
+  }
+  CHECK(probe.quits == 0);
+}
 

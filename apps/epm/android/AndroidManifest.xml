@@ -1,12 +1,13 @@
 <?xml version="1.0"?>
 <!-- From the Qt 6.12.1 template. Changes: no app backup, own activity that blocks screenshots. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.epasswordmanager.app"
+    package="@epm_android_package@"
     android:installLocation="auto"
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
     <!-- %%INSERT_PERMISSIONS -->
     <!-- %%INSERT_FEATURES -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <supports-screens
         android:anyDensity="true"
         android:largeScreens="true"
@@ -41,6 +42,10 @@
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
         </activity>
+
+        <receiver
+            android:name="org.epasswordmanager.app.UpdateInstaller"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
