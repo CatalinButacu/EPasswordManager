@@ -4,7 +4,17 @@
 #include <epm/app/sync_view.hpp>
 #include <epm/app/update_checker.hpp>
 
+#include <functional>
+
 #include <QCoreApplication>
+
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+#include <epm/app/instance_guard.hpp>
+
+#include <QApplication>
+#include <QMessageBox>
+#endif
+
 #include <QDir>
 #include <QEvent>
 #include <QGuiApplication>
@@ -24,6 +34,50 @@ namespace
   using epm::app::SyncClient;
   using epm::app::SyncView;
   using epm::app::UpdateChecker;
+  using WindowReady = std::function<void(QWindow&)>;
+
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+  using epm::app::InstanceGuard;
+
+  auto restoreWindow(QWindow& window) -> void
+  {
+    const auto states = window.windowStates();
+    window.setWindowStates(states & ~Qt::WindowMinimized);
+    window.setVisible(true);
+    window.raise();
+    window.requestActivate();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto startupError(const QString& message) -> int
+  {
+    qCritical("%s", qPrintable(message));
+    QMessageBox::critical(nullptr, QCoreApplication::applicationName(), message);
+    return 1;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto lockFailure(const InstanceGuard& guard, QLockFile::LockError error) -> int
+  {
+    if (error == QLockFile::LockFailedError)
+    {
+      if (!guard.requestShow())
+      {
+        QMessageBox::information(nullptr, QCoreApplication::applicationName(),
+                                 QObject::tr("The app is already open for this vault folder."));
+      }
+      return 0;
+    }
+
+    if (error == QLockFile::PermissionError)
+    {
+      return startupError(QObject::tr("Permission denied while locking the vault folder."));
+    }
+    return startupError(QObject::tr("Could not lock the vault folder: unknown lock error."));
+  }
+#endif
 
   class ActivityFilter : public QObject
   {
@@ -72,7 +126,7 @@ namespace
   // -----------------------------------------------------------------------------------------------
 
   auto loadUi(QQmlApplicationEngine& engine, QGuiApplication& application, Session& session,
-              AutoType& autoType, UpdateChecker& updates, SyncView& syncView) -> void
+              AutoType& autoType, UpdateChecker& updates, SyncView& syncView) -> QWindow*
   {
     engine.setInitialProperties({{QStringLiteral("session"), QVariant::fromValue(&session)},
                                  {QStringLiteral("autoType"), QVariant::fromValue(&autoType)},
@@ -83,11 +137,14 @@ namespace
     engine.loadFromModule("Epm", "Main");
 
     const auto roots = engine.rootObjects();
-    if (!roots.isEmpty())
+    if (roots.isEmpty())
     {
-      autoType.setWindow(qobject_cast<QWindow*>(roots.first()));
-      updates.start();
+      return nullptr;
     }
+    auto* window = qobject_cast<QWindow*>(roots.first());
+    autoType.setWindow(window);
+    updates.start();
+    return window;
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -99,6 +156,17 @@ namespace
       return qEnvironmentVariable("EPM_DATA_DIR");
     }
     return {};
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto vaultDirectory(const QString& profileDirectory) -> QString
+  {
+    if (!profileDirectory.isEmpty())
+    {
+      return profileDirectory;
+    }
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -115,12 +183,9 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
-  auto runApp(QGuiApplication& application, const QString& profileDirectory) -> int
+  auto runApp(QGuiApplication& application, const QString& profileDirectory,
+              const QString& directory, const WindowReady& windowReady) -> int
   {
-    const bool useDefault = profileDirectory.isEmpty();
-    const auto directory = useDefault
-        ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-        : profileDirectory;
     Session session{QDir{directory}.filePath(QStringLiteral("vault.epmv"))};
 
     ActivityFilter activity{session};
@@ -143,20 +208,66 @@ namespace
                      &QCoreApplication::quit);
 
     QQmlApplicationEngine engine;
-    loadUi(engine, application, session, autoType, updates, syncView);
+    auto* window = loadUi(engine, application, session, autoType, updates, syncView);
+    if (window != nullptr && windowReady)
+    {
+      windowReady(*window);
+    }
     return QGuiApplication::exec();
   }
+
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+  // -----------------------------------------------------------------------------------------------
+
+  auto runDesktop(QGuiApplication& application, const QString& profileDirectory,
+                  const QString& directory) -> int
+  {
+    const bool hasDirectory = !directory.isEmpty();
+    if (!hasDirectory || !QDir{}.mkpath(directory))
+    {
+      return startupError(QObject::tr("Could not create the vault folder."));
+    }
+
+    InstanceGuard guard{directory};
+    const auto error = guard.tryLock();
+    if (error != QLockFile::NoError)
+    {
+      return lockFailure(guard, error);
+    }
+
+    if (!guard.listen())
+    {
+      return startupError(QObject::tr("Could not start the vault window activation service."));
+    }
+
+    const auto showOnRequest = [&guard](QWindow& window) -> void
+    {
+      QObject::connect(&guard, &InstanceGuard::showRequested, &window,
+                       [&window]() -> void { restoreWindow(window); });
+    };
+    return runApp(application, profileDirectory, directory, showOnRequest);
+  }
+#endif
 }
 
 // -------------------------------------------------------------------------------------------------
 
 auto main(int argc, char* argv[]) -> int
 {
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+  QApplication application{argc, argv};
+#else
   QGuiApplication application{argc, argv};
+#endif
   QGuiApplication::setApplicationName(QStringLiteral(EPM_APP_NAME));
   QGuiApplication::setOrganizationName(QStringLiteral(EPM_APP_NAME));
 
   const auto profileDirectory = dataDirectoryOverride();
+  const auto directory = vaultDirectory(profileDirectory);
+
+#if !defined(Q_OS_ANDROID) && !defined(Q_OS_IOS)
+  return runDesktop(application, profileDirectory, directory);
+#else
   if (!profileDirectory.isEmpty())
   {
     if (!QDir{}.mkpath(profileDirectory))
@@ -165,5 +276,7 @@ auto main(int argc, char* argv[]) -> int
       return 1;
     }
   }
-  return runApp(application, profileDirectory);
+
+  return runApp(application, profileDirectory, directory, {});
+#endif
 }

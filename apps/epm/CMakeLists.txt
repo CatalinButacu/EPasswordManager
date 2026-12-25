@@ -24,6 +24,9 @@ add_library(epm_app_core STATIC
   source/sync_client.cpp
   source/sync_view.cpp
   source/update_checker.cpp)
+if(NOT ANDROID AND NOT IOS)
+  target_sources(epm_app_core PRIVATE include/epm/app/instance_guard.hpp source/instance_guard.cpp)
+endif()
 target_include_directories(epm_app_core PUBLIC include)
 target_compile_features(epm_app_core PUBLIC cxx_std_23)
 target_compile_definitions(epm_app_core PRIVATE
@@ -123,6 +126,10 @@ qt_add_qml_module(epm_app
     qml/icons/close.svg
     qml/icons/refresh.svg)
 target_link_libraries(epm_app PRIVATE epm_app_core Qt6::Quick Qt6::QuickControls2)
+if(NOT ANDROID AND NOT IOS)
+  find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets)
+  target_link_libraries(epm_app PRIVATE Qt6::Widgets)
+endif()
 
 # Phones and tablets get their package from Qt, not from install and CPack.
 if(NOT ANDROID AND NOT IOS)
@@ -139,6 +146,9 @@ if(BUILD_TESTING)
   include(Catch)
   add_executable(epm_app_tests tests/session_test.cpp tests/sync_client_test.cpp tests/update_checker_test.cpp
     $<$<PLATFORM_ID:Windows>:tests/auto_type_test.cpp>)
+  if(NOT ANDROID AND NOT IOS)
+    target_sources(epm_app_tests PRIVATE tests/instance_guard_test.cpp)
+  endif()
   target_link_libraries(epm_app_tests PRIVATE epm_app_core epm::crypto epm::sync epm::update Catch2::Catch2WithMain)
   catch_discover_tests(epm_app_tests TEST_PREFIX "app.")
 
