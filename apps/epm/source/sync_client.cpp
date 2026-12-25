@@ -13,6 +13,8 @@
 #include <QNetworkRequest>
 #include <QPointer>
 #include <QSaveFile>
+#include <QScopedValueRollback>
+#include <QTimer>
 #include <QtEndian>
 #include <algorithm>
 #include <cstddef>
@@ -469,12 +471,15 @@ struct SyncClient::State
   std::optional<Identity> joining;
   QByteArray joinedBlob;
   Done completion;
+  QTimer uploadTimer;
+  Qt::ConnectionType dispatchConnection = Qt::QueuedConnection;
   std::optional<qint64> lastSyncAttempt;
   quint64 operation = 0;
   bool busy = false;
   bool scheduled = false;
   bool requested = false;
   bool localDirty = false;
+  bool matchesSyncedBase = false;
   bool adopting = false;
   bool mfaRequired = false;
 
@@ -482,6 +487,9 @@ struct SyncClient::State
 
   auto notify() -> void;
   auto onSessionChanged() -> void;
+  auto checkSyncedBase() -> void;
+  auto onVaultSaved() -> void;
+  auto hasDeferredSave() const -> bool;
   auto load() -> void;
   auto persist(const Identity& key) -> bool;
   auto rememberRevision(quint64 revision, QByteArray fingerprint) -> bool;
@@ -513,6 +521,7 @@ struct SyncClient::State
   auto adoptJoinedVault() -> void;
 
   auto fetchVault(int retries, bool full = false) -> void;
+  auto uploadLocalVault() -> void;
   auto completeFetch(int status, const QJsonValue& data, const VaultFetch& fetch) -> void;
   auto handleUnchangedVault(int status, int retries) -> void;
   auto reconcileVault(int status, quint64 base, QByteArrayView remote, const VaultFetch& fetch)
@@ -554,6 +563,8 @@ auto SyncClient::State::onSessionChanged() -> void
   }
   requested = false;
   localDirty = false;
+  matchesSyncedBase = false;
+  uploadTimer.stop();
   identity.reset();
 
   if (busy || session.unlocked())
@@ -565,7 +576,7 @@ auto SyncClient::State::onSessionChanged() -> void
   if (session.unlocked())
   {
     load();
-    localDirty = identity && session.syncFingerprint() != identity->fingerprint;
+    checkSyncedBase();
     schedule();
   }
   if (busy)
@@ -574,6 +585,34 @@ auto SyncClient::State::onSessionChanged() -> void
     return;
   }
   notify();
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::State::checkSyncedBase() -> void
+{
+  localDirty = identity && session.syncFingerprint() != identity->fingerprint;
+  const QByteArray unknownFingerprint(fingerprintSize, '\0');
+  matchesSyncedBase = identity && !localDirty && identity->fingerprint != unknownFingerprint;
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::State::onVaultSaved() -> void
+{
+  localDirty = true;
+  if (identity && !uploadTimer.isActive())
+  {
+    uploadTimer.start();
+  }
+  notify();
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::State::hasDeferredSave() const -> bool
+{
+  return requested || uploadTimer.isActive();
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -650,6 +689,8 @@ auto SyncClient::State::clearLocal() -> bool
   {
     requested = false;
     localDirty = false;
+    matchesSyncedBase = false;
+    uploadTimer.stop();
 
     identity.reset();
     joining.reset();
@@ -664,10 +705,13 @@ auto SyncClient::State::clearLocal() -> bool
 
 auto SyncClient::State::rememberRevision(quint64 revision, QByteArray fingerprint) -> bool
 {
+  matchesSyncedBase = false;
   const auto previousRevision = std::exchange(identity->revision, revision);
   auto previousFingerprint = std::exchange(identity->fingerprint, std::move(fingerprint));
   if (persist(*identity))
   {
+    const QByteArray unknownFingerprint(fingerprintSize, '\0');
+    matchesSyncedBase = identity->fingerprint != unknownFingerprint;
     return true;
   }
 
@@ -686,7 +730,7 @@ auto SyncClient::State::schedule() -> void
     return;
   }
   requested = true;
-  if (busy || scheduled)
+  if (busy || scheduled || uploadTimer.isActive())
   {
     return;
   }
@@ -699,7 +743,8 @@ auto SyncClient::State::schedule() -> void
 auto SyncClient::State::runScheduledSync() -> void
 {
   scheduled = false;
-  if (requested && !busy && identity && session.unlocked())
+  const bool delaying = uploadTimer.isActive();
+  if (requested && !busy && !delaying && identity && session.unlocked())
   {
     owner.syncNow();
   }
@@ -821,7 +866,7 @@ auto SyncClient::State::queueRequest(Request&& request, Handler&& handler) -> vo
       [this, self, token, pending = PendingRequest{std::move(request), std::move(handler)}]()
           mutable -> void
       { dispatch(self, token, std::move(pending.request), std::move(pending.handler)); },
-      Qt::QueuedConnection);
+      dispatchConnection);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1089,6 +1134,7 @@ auto SyncClient::State::adoptJoinedVault() -> void
   {
     identity.reset();
   }
+  checkSyncedBase();
   error.clear();
   notify();
   schedule();
@@ -1115,6 +1161,10 @@ auto SyncClient::State::handleUnchangedVault(int status, int retries) -> void
   if (session.syncFingerprint() == identity->fingerprint)
   {
     localDirty = false;
+    finish(status);
+  }
+  else if (uploadTimer.isActive())
+  {
     finish(status);
   }
   else
@@ -1164,6 +1214,7 @@ auto SyncClient::State::completeFetch(int status, const QJsonValue& data, const 
 auto SyncClient::State::reconcileVault(int status, quint64 base, QByteArrayView remote,
                                        const VaultFetch& fetch) -> void
 {
+  matchesSyncedBase = false;
   const auto token = operation;
   auto snapshot = session.syncSnapshot(remote, fetch.full);
   if (token != operation)
@@ -1184,7 +1235,7 @@ auto SyncClient::State::reconcileVault(int status, quint64 base, QByteArrayView 
       return;
     }
 
-    localDirty = requested;
+    localDirty = hasDeferredSave();
     finish(status);
     return;
   }
@@ -1193,7 +1244,26 @@ auto SyncClient::State::reconcileVault(int status, quint64 base, QByteArrayView 
     finish(status, tr("The encrypted sync state could not be saved."));
     return;
   }
+
+  if (uploadTimer.isActive())
+  {
+    finish(status);
+    return;
+  }
   uploadVault(base, std::move(*snapshot), fetch.retries);
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::State::uploadLocalVault() -> void
+{
+  auto snapshot = session.syncSnapshot({}, false);
+  if (!snapshot)
+  {
+    finish(0, snapshot.error());
+    return;
+  }
+  uploadVault(identity->revision, std::move(*snapshot), conflictRetries);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1220,11 +1290,16 @@ auto SyncClient::State::uploadVault(quint64 base, Session::SyncSnapshot snapshot
 auto SyncClient::State::completeUpload(int status, const QJsonValue& data, quint64 base,
                                        int retries, const QByteArray& fingerprint) -> void
 {
-  if (status == 409 && retries > 0)
+  if (status == 409)
   {
-    fetchVault(retries - 1);
-    return;
+    matchesSyncedBase = false;
+    if (retries > 0)
+    {
+      fetchVault(retries - 1);
+      return;
+    }
   }
+
   if (status != 200)
   {
     mfaRequired = mfaRequired || requiresMfa(status, data);
@@ -1245,24 +1320,26 @@ auto SyncClient::State::completeUpload(int status, const QJsonValue& data, quint
     finish(status, tr("The encrypted sync state could not be saved."));
     return;
   }
-  localDirty = requested;
+  localDirty = hasDeferredSave();
   finish(status);
 }
 
 // -------------------------------------------------------------------------------------------------
 
-SyncClient::SyncClient(Session& session, Transport transport, QUrl baseUrl, Clock clock)
+SyncClient::SyncClient(Session& session, Transport transport, QUrl baseUrl, Clock clock,
+                       int uploadDelayMs)
     : state_{std::make_unique<State>(*this, session, std::move(transport), std::move(baseUrl),
                                      std::move(clock))}
 {
+  state_->uploadTimer.setSingleShot(true);
+  state_->uploadTimer.setTimerType(Qt::PreciseTimer);
+  state_->uploadTimer.setInterval(uploadDelayMs);
+  connect(&state_->uploadTimer, &QTimer::timeout, this, [this]() -> void { state_->schedule(); });
+
   connect(&session, &Session::unlockedChanged, this,
           [this]() -> void { state_->onSessionChanged(); });
   connect(&session, &Session::vaultSaved, this,
-          [this]() -> void
-          {
-            state_->localDirty = true;
-            state_->schedule();
-          });
+          [this]() -> void { state_->onVaultSaved(); });
   state_->onSessionChanged();
 }
 
@@ -1328,9 +1405,16 @@ auto SyncClient::deviceId() const -> QString
 
 // -------------------------------------------------------------------------------------------------
 
-auto SyncClient::synced() const -> bool
+auto SyncClient::hasRemoteVault() const -> bool
 {
   return state_->identity && state_->identity->revision > 0;
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::synced() const -> bool
+{
+  return !state_->localDirty && hasRemoteVault();
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1390,7 +1474,29 @@ auto SyncClient::confirmMfa(const QString& totp, Done done) -> void
 
 auto SyncClient::pairingCode(Done done) -> void
 {
+  if (state_->localDirty && hasRemoteVault())
+  {
+    syncNow([this, done = std::move(done)](Result result) mutable -> void
+    {
+      completePairingSync(std::move(result), std::move(done));
+    });
+    return;
+  }
   state_->command("POST", pairingPath, {}, 201, std::move(done), QStringLiteral("code"));
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::completePairingSync(Result result, Done done) -> void
+{
+  if (result.error.isEmpty())
+  {
+    pairingCode(std::move(done));
+  }
+  else if (done)
+  {
+    done(std::move(result));
+  }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1453,9 +1559,18 @@ auto SyncClient::syncNow(Done done) -> void
 {
   if (state_->start(done, true))
   {
+    state_->uploadTimer.stop();
     state_->requested = false;
     state_->lastSyncAttempt = std::max(qint64{0}, state_->clock());
-    state_->fetchVault(conflictRetries);
+
+    if (state_->localDirty && state_->matchesSyncedBase)
+    {
+      state_->uploadLocalVault();
+    }
+    else
+    {
+      state_->fetchVault(conflictRetries);
+    }
   }
 }
 
@@ -1514,8 +1629,9 @@ auto SyncClient::turnOff() -> bool
 
 auto SyncClient::applicationActivated() -> void
 {
-  const bool inFlight = busy();
-  if (!inFlight && state_->identity && state_->session.unlocked())
+  const bool delaying = state_->uploadTimer.isActive();
+  const bool unlocked = state_->session.unlocked();
+  if (!busy() && !delaying && state_->identity && unlocked)
   {
     const auto now = state_->clock();
     const auto last = state_->lastSyncAttempt;
@@ -1523,6 +1639,29 @@ auto SyncClient::applicationActivated() -> void
     {
       state_->schedule();
     }
+  }
+}
+
+// -------------------------------------------------------------------------------------------------
+
+auto SyncClient::applicationDeactivated() -> void
+{
+  const bool unlocked = state_->session.unlocked();
+  if (!state_->localDirty || !state_->identity || !unlocked)
+  {
+    return;
+  }
+  if (!busy())
+  {
+    const QScopedValueRollback immediate{state_->dispatchConnection, Qt::DirectConnection};
+    syncNow();
+    return;
+  }
+
+  if (state_->uploadTimer.isActive())
+  {
+    state_->uploadTimer.stop();
+    state_->requested = true;
   }
 }
 

@@ -7,6 +7,7 @@ QtObject {
   property bool busy: false
   property bool configured: false
   property bool synced: false
+  property bool hasRemoteVault: synced
   property bool mfaRequired: false
   property bool mfaPending: false
   property bool mfaReplacing: false

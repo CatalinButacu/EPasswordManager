@@ -7,7 +7,7 @@ SyncFormPage {
 
   property bool replacing: false
   readonly property bool showingRecovery: page.syncView.recoveryCode !== ""
-  readonly property bool needsSetup: page.syncView.mfaRequired || !page.syncView.synced
+  readonly property bool needsSetup: page.syncView.mfaRequired || !page.syncView.hasRemoteVault
   readonly property bool showingSetup: page.needsSetup || page.replacing || page.syncView.mfaPending
 
   title: "Sync"

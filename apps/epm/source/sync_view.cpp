@@ -109,6 +109,13 @@ auto SyncView::mfaReplacing() const -> bool
 
 // -------------------------------------------------------------------------------------------------
 
+auto SyncView::hasRemoteVault() const -> bool
+{
+  return client_.hasRemoteVault();
+}
+
+// -------------------------------------------------------------------------------------------------
+
 auto SyncView::synced() const -> bool
 {
   return client_.synced();

@@ -65,7 +65,7 @@ namespace epm::app
     using Clock = std::function<qint64()>;
 
     SyncClient(Session& session, Transport transport, QUrl baseUrl = configuredUrl(),
-               Clock clock = {});
+               Clock clock = {}, int uploadDelayMs = 30'000);
     ~SyncClient() override;
     SyncClient(const SyncClient&) = delete;
     SyncClient(SyncClient&&) = delete;
@@ -80,6 +80,7 @@ namespace epm::app
     [[nodiscard]] auto busy() const -> bool;
     [[nodiscard]] auto mfaRequired() const -> bool;
     [[nodiscard]] auto deviceId() const -> QString;
+    [[nodiscard]] auto hasRemoteVault() const -> bool;
     [[nodiscard]] auto synced() const -> bool;
     [[nodiscard]] auto pendingJoin() const -> bool;
     [[nodiscard]] auto joinReady() const -> bool;
@@ -99,11 +100,14 @@ namespace epm::app
     auto deleteAccount(Done done = {}) -> void;
     auto turnOff() -> bool;
     auto applicationActivated() -> void;
+    auto applicationDeactivated() -> void;
 
   signals:
     void changed();
 
   private:
+    auto completePairingSync(Result result, Done done) -> void;
+
     struct State;
     std::unique_ptr<State> state_;
   };

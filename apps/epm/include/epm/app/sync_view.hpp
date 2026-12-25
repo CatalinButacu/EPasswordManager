@@ -21,6 +21,7 @@ namespace epm::app
     Q_PROPERTY(bool mfaRequired READ mfaRequired NOTIFY changed);
     Q_PROPERTY(bool mfaPending READ mfaPending NOTIFY changed);
     Q_PROPERTY(bool mfaReplacing READ mfaReplacing NOTIFY changed);
+    Q_PROPERTY(bool hasRemoteVault READ hasRemoteVault NOTIFY changed);
     Q_PROPERTY(bool synced READ synced NOTIFY changed);
     Q_PROPERTY(bool pendingJoin READ pendingJoin NOTIFY changed);
     Q_PROPERTY(bool joinReady READ joinReady NOTIFY changed);
@@ -42,6 +43,7 @@ namespace epm::app
     [[nodiscard]] auto mfaRequired() const -> bool;
     [[nodiscard]] auto mfaPending() const -> bool;
     [[nodiscard]] auto mfaReplacing() const -> bool;
+    [[nodiscard]] auto hasRemoteVault() const -> bool;
     [[nodiscard]] auto synced() const -> bool;
     [[nodiscard]] auto pendingJoin() const -> bool;
     [[nodiscard]] auto joinReady() const -> bool;

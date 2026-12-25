@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QEvent>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
@@ -27,6 +28,7 @@
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 import epm.crypto;
 import epm.sync;
@@ -327,12 +329,12 @@ namespace
       Session vault;
       SyncClient client;
 
-      Device(Fixture& fixture, const QString& name)
+      Device(Fixture& fixture, const QString& name, int uploadDelayMs = 0)
           : path{fixture.folder.filePath(name)}, vault{path, 1, 32},
             client{vault, fixture.transport(), origin, [&fixture]() -> qint64
                    {
                      return fixture.now;
-                   }}
+                   }, uploadDelayMs}
       {
       }
     };
@@ -372,6 +374,29 @@ namespace
       auto call = std::move(calls.front());
       calls.pop_front();
       return call;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    auto nextUpload(quint64 base) -> Call
+    {
+      auto call = next();
+      CHECK(call.request.method == "PUT");
+      CHECK(call.request.path == "/v1/vault");
+      const auto json = QJsonDocument::fromJson(call.request.body);
+      const auto body = json.object();
+      const auto revision = body.value(QStringLiteral("base"));
+      CHECK(revision.toInteger() == base);
+      return call;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    auto checkNoRequest() -> void
+    {
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+      CHECK(calls.empty());
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -645,7 +670,6 @@ TEST_CASE("sync merges the server vault after restoring a local backup at the sa
 
   REQUIRE(noError(first.client));
   REQUIRE(first.vault.backupExists());
-  first.vault.lock();
   REQUIRE(first.vault.restoreBackup(password));
   REQUIRE(first.vault.unlocked());
   REQUIRE(rowCount(first.vault) == 1);
@@ -694,18 +718,13 @@ TEST_CASE("sync on activation waits five minutes unless a local edit still needs
   f.drain();
 
   REQUIRE(first.vault.saveEntry({}, QStringLiteral("Pending edit"), {}, {}, {}, {}));
-  REQUIRE(f.respond(f.next()) == 204);
-  REQUIRE(f.respond(f.next()) == 200);
-  auto failedPut = f.next();
-  REQUIRE(failedPut.request.method == "PUT");
+  auto failedPut = f.nextUpload(1);
   failedPut.reply({});
   f.drain();
   CHECK_FALSE(noError(first.client));
 
   first.client.applicationActivated();
-  auto retry = f.next();
-  CHECK(retry.request.path == "/v1/vault/since/1");
-  REQUIRE(f.respond(std::move(retry)) == 204);
+  REQUIRE(f.respond(f.nextUpload(1)) == 200);
   f.drain();
   REQUIRE(noError(first.client));
 
@@ -717,46 +736,7 @@ TEST_CASE("sync on activation waits five minutes unless a local edit still needs
 
 // -------------------------------------------------------------------------------------------------
 
-TEST_CASE("sync shows a busy upload error and sends the pending edit on activation")
-{
-  Fixture f;
-  Fixture::Device first{f, QStringLiteral("a")};
-  f.setup(first);
-  const auto title = QStringLiteral("Saved while sync was busy");
-  REQUIRE(first.vault.saveEntry({}, title, {}, {}, {}, {}));
-  REQUIRE(f.respond(f.next()) == 204);
-  REQUIRE(f.respond(f.next()) == 200);
-
-  auto put = f.next();
-  REQUIRE(put.request.method == "PUT");
-  put.reply({503, {{"x-epm-server-time", QByteArray::number(f.now)}}, R"({"error":"busy"})"});
-  QCoreApplication::processEvents();
-  CHECK_FALSE(first.client.busy());
-  CHECK(f.calls.empty());
-
-  CHECK(first.client.error() == QStringLiteral("The sync server is busy. Your change is saved on "
-                                               "this device and will sync later."));
-  CHECK(entryTitle(first.vault, 1) == title);
-
-  first.client.applicationActivated();
-  auto since = f.next();
-  CHECK(since.request.path == "/v1/vault/since/1");
-  REQUIRE(f.respond(std::move(since)) == 204);
-  REQUIRE(f.respond(f.next()) == 200);
-  auto retry = f.next();
-  REQUIRE(retry.request.method == "PUT");
-  REQUIRE(f.respond(std::move(retry)) == 200);
-
-  f.drain();
-  REQUIRE(noError(first.client));
-  first.client.applicationActivated();
-  QCoreApplication::processEvents();
-  CHECK(f.calls.empty());
-}
-
-// -------------------------------------------------------------------------------------------------
-
-TEST_CASE("sync retries conflicts and preserves edits made during a download and upload")
+TEST_CASE("sync fetches the full vault after a conflict merge fails to upload")
 {
   Fixture f;
   Fixture::Device first{f, QStringLiteral("a")};
@@ -766,58 +746,189 @@ TEST_CASE("sync retries conflicts and preserves edits made during a download and
   REQUIRE(second.client.unlockJoinedVault(password));
   f.drain();
 
-  REQUIRE(first.vault.saveEntry({}, QStringLiteral("First edit"), {}, {}, {}, {}));
-  auto get = f.next();
-  CHECK(f.respond(std::move(get)) == 204);
-  auto full = f.next();
-  REQUIRE(full.request.path == "/v1/vault");
-  CHECK(f.respond(std::move(full)) == 200);
-
-  auto firstPut = f.next();
-  REQUIRE(firstPut.request.method == "PUT");
-
-  REQUIRE(second.vault.saveEntry({}, QStringLiteral("Second edit"), {}, {}, {}, {}));
-  auto secondGet = f.next();
-  const auto secondId = secondGet.request.headers.value("x-epm-device");
-  REQUIRE(second.vault.saveEntry({}, QStringLiteral("Second while downloading"), {}, {}, {}, {}));
-  CHECK(f.respond(std::move(secondGet)) == 204);
-  full = f.next();
-  REQUIRE(full.request.path == "/v1/vault");
-  CHECK(f.respond(std::move(full)) == 200);
-
-  auto secondPut = f.next();
-  REQUIRE(secondPut.request.method == "PUT");
-  CHECK(f.respond(std::move(secondPut)) == 200);
-  CHECK(f.respond(std::move(firstPut)) == 409);
-
-  auto retry = f.next();
-  if (retry.request.headers.value("x-epm-device") == secondId)
-  {
-    CHECK(f.respond(std::move(retry)) == 204);
-    retry = f.next();
-  }
-  CHECK(retry.request.path == "/v1/vault/since/1");
-  CHECK(f.respond(std::move(retry)) == 200);
-
-  auto mergedPut = f.next();
-  if (mergedPut.request.headers.value("x-epm-device") == secondId)
-  {
-    CHECK(mergedPut.request.path == "/v1/vault/since/2");
-    CHECK(f.respond(std::move(mergedPut)) == 204);
-    mergedPut = f.next();
-  }
-
-  REQUIRE(mergedPut.request.method == "PUT");
-  REQUIRE(first.vault.saveEntry({}, QStringLiteral("First while uploading"), {}, {}, {}, {}));
-  CHECK(f.respond(std::move(mergedPut)) == 200);
+  REQUIRE(second.vault.saveEntry({}, QStringLiteral("Remote edit"), {}, {}, {}, {}));
+  REQUIRE(f.respond(f.nextUpload(1)) == 200);
   f.drain();
-  CHECK(noError(first.client));
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("Local edit"), {}, {}, {}, {}));
+  REQUIRE(f.respond(f.nextUpload(1)) == 409);
+  auto since = f.next();
+  CHECK(since.request.path == "/v1/vault/since/1");
+  REQUIRE(f.respond(std::move(since)) == 200);
 
-  const auto synced = f.run([&](auto done) -> void { second.client.syncNow(std::move(done)); });
-  REQUIRE(synced.error.isEmpty());
-  CHECK(rowCount(first.vault) == 5);
-  CHECK(rowCount(second.vault) == 5);
-  CHECK(second.vault.backupExists());
+  auto merged = f.nextUpload(2);
+  merged.reply({503, {{"x-epm-server-time", QByteArray::number(f.now)}}, R"({"error":"busy"})"});
+  f.drain();
+  CHECK_FALSE(first.client.synced());
+  CHECK(rowCount(first.vault) == 3);
+  CHECK(first.client.error() == QStringLiteral("The sync server is busy. Your change is saved on "
+                                               "this device and will sync later."));
+
+  first.client.applicationActivated();
+  since = f.next();
+  CHECK(since.request.path == "/v1/vault/since/2");
+  REQUIRE(f.respond(std::move(since)) == 204);
+
+  auto full = f.next();
+  CHECK(full.request.method == "GET");
+  CHECK(full.request.path == "/v1/vault");
+  REQUIRE(f.respond(std::move(full)) == 200);
+  REQUIRE(f.respond(f.nextUpload(2)) == 200);
+  f.drain();
+  CHECK(first.client.synced());
+
+  second.client.syncNow();
+  f.drain();
+  CHECK(rowCount(second.vault) == 3);
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("safe saves upload once without downloading")
+{
+  const auto edits = GENERATE(1, 3);
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a")};
+  Fixture::Device second{f, QStringLiteral("b")};
+  const auto [secret, recovery] = f.setup(first);
+
+  first.vault.lock();
+  REQUIRE(first.vault.open(password));
+  REQUIRE(f.respond(f.next()) == 204);
+  f.drain();
+
+  for (int i = 0; i < edits; ++i)
+  {
+    const auto title = QStringLiteral("Saved entry %1").arg(i);
+    REQUIRE(first.vault.saveEntry({}, title, {}, {}, {}, {}));
+  }
+
+  CHECK_FALSE(first.client.synced());
+  first.client.applicationActivated();
+  f.checkNoRequest();
+  REQUIRE(f.respond(f.nextUpload(1)) == 200);
+  f.checkNoRequest();
+  CHECK(first.client.synced());
+
+  f.pair(first, second, SyncClient::Factor::Totp, f.totp(secret));
+  REQUIRE(second.client.unlockJoinedVault(password));
+  REQUIRE(rowCount(second.vault) == 1 + edits);
+  for (int i = 0; i < edits; ++i)
+  {
+    const auto title = QStringLiteral("Saved entry %1").arg(i);
+    CHECK(entryTitle(second.vault, 1 + i) == title);
+  }
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("unlock uploads a save that was waiting when the vault locked")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a"), 30'000};
+  f.setup(first);
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("Unsent edit"), {}, {}, {}, {}));
+  first.vault.lock();
+  f.checkNoRequest();
+  REQUIRE(first.vault.open(password));
+
+  CHECK_FALSE(first.client.synced());
+
+  auto since = f.next();
+  CHECK(since.request.path == "/v1/vault/since/1");
+  REQUIRE(f.respond(std::move(since)) == 204);
+
+  auto full = f.next();
+  CHECK(full.request.path == "/v1/vault");
+  REQUIRE(f.respond(std::move(full)) == 200);
+  REQUIRE(f.respond(f.nextUpload(1)) == 200);
+  f.drain();
+  CHECK(first.client.synced());
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("a save during an upload waits for its own timer")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a")};
+  f.setup(first);
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("First edit"), {}, {}, {}, {}));
+  auto firstPut = f.nextUpload(1);
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("During upload"), {}, {}, {}, {}));
+
+  REQUIRE(f.respond(std::move(firstPut)) == 200);
+  f.checkNoRequest();
+  CHECK_FALSE(first.client.busy());
+  CHECK_FALSE(first.client.synced());
+
+  REQUIRE(f.respond(f.nextUpload(2)) == 200);
+  f.drain();
+  CHECK(first.client.synced());
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("a save during an unchanged download is not sent until its timer expires")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a")};
+  f.setup(first);
+  first.client.syncNow();
+  auto since = f.next();
+  CHECK(since.request.path == "/v1/vault/since/1");
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("During download"), {}, {}, {}, {}));
+
+  REQUIRE(f.respond(std::move(since)) == 204);
+  f.checkNoRequest();
+  CHECK_FALSE(first.client.busy());
+  CHECK_FALSE(first.client.synced());
+
+  REQUIRE(f.respond(f.nextUpload(1)) == 200);
+  f.drain();
+  CHECK(first.client.synced());
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("deactivation dispatches a pending upload before the vault locks")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a"), 30'000};
+  f.setup(first);
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("Before suspend"), {}, {}, {}, {}));
+  f.checkNoRequest();
+  first.client.applicationDeactivated();
+  REQUIRE(f.calls.size() == 1);
+  first.vault.lock();
+
+  REQUIRE(f.respond(f.nextUpload(1)) == 200);
+  f.drain();
+  CHECK_FALSE(first.client.busy());
+}
+
+// -------------------------------------------------------------------------------------------------
+
+TEST_CASE("manual sync and pairing flush waiting saves immediately")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a"), 30'000};
+  f.setup(first);
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("Manual edit"), {}, {}, {}, {}));
+  first.client.syncNow();
+  REQUIRE(f.respond(f.nextUpload(1)) == 200);
+  f.drain();
+  CHECK(first.client.synced());
+
+  REQUIRE(first.vault.saveEntry({}, QStringLiteral("Before pairing"), {}, {}, {}, {}));
+  first.client.pairingCode();
+  REQUIRE(f.respond(f.nextUpload(2)) == 200);
+  auto pair = f.next();
+  CHECK(pair.request.method == "POST");
+  CHECK(pair.request.path == "/v1/pairing");
+  REQUIRE(f.respond(std::move(pair)) == 201);
+
+  f.drain();
+  CHECK(first.client.synced());
 }
 
 // -------------------------------------------------------------------------------------------------

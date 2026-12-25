@@ -476,6 +476,7 @@ auto Session::restoreBackup(const QString& password) -> bool
   const bool opened = open(password);
   if (!opened)
   {
+    lock();
     emit vaultExistsChanged();
   }
   return opened;

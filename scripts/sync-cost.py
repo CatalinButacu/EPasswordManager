@@ -32,8 +32,8 @@ def actions(vault_bytes):
     register = Cost(5, 6)
     return {
         "Unlock/activate, unchanged": unchanged,
-        "Save, no conflict": total(unchanged, full_get, put),
-        "Second device receives change": Cost(2 + vault_reads, 1),
+        "Upload, no conflict": put,
+        "Second device receives upload": full_get,
         "Add device (including post-unlock check)": total(pairing, register, full_get, unchanged),
     }
 
@@ -47,13 +47,15 @@ def positive_limit(text):
 
 def metric(name, value, limit, unit):
     status = "PASS" if value <= limit else "FAIL"
-    display = f"{value:,}" if isinstance(value, int) else f"{value:,.3f}"
+    integral = isinstance(value, int) or value.is_integer()
+    display = f"{int(value):,}" if integral else f"{value:,.3f}"
     print(f"  {name:25} {display:>12} {unit} (limit {limit:,.12g}) {status}")
 
 
 def profile(name, costs, unlocks, saves, vault_bytes, limits):
     unlock, save, receive, _ = costs.values()
-    daily = Cost(*(PEOPLE * (a * unlocks + (b + c) * saves)
+    uploads = saves / limits.saves_per_upload
+    daily = Cost(*(PEOPLE * (a * unlocks + (b + c) * uploads)
                    for a, b, c in zip(unlock, save, receive)))
     storage = PEOPLE * (HEAD_BYTES + 2 * DEVICE_BYTES + MFA_BYTES
                         + vault_bytes + 5 * STORAGE_OVERHEAD)
@@ -73,8 +75,13 @@ def main():
     parser.add_argument("--storage-gb", type=positive_limit, default=25, help="decimal GB")
     parser.add_argument("--lambda-requests", type=positive_limit, default=1000000,
                         help="requests/month")
+    parser.add_argument("--saves-per-upload", type=int, default=1,
+                        help="average number of saves grouped into one upload (default: 1)")
     limits = parser.parse_args()
-    print("1000 people, 30 days/month, one second-device receive per save.")
+    if limits.saves_per_upload < 1:
+        parser.error("--saves-per-upload must be at least 1")
+    print("1000 people, 30 days/month, one second-device receive per upload.")
+    print(f"{limits.saves_per_upload} save(s) per upload.")
     print("No idle polls, retries, or one-time setup in the profiles.")
     for kib in (10, 50, 100):
         vault_bytes = 4 * ((kib * KIB + 2) // 3) + VAULT_METADATA_BYTES

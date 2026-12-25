@@ -55,21 +55,17 @@ namespace
     Session& session_;
   };
 
-  auto lockOnSuspend(Session& session, Qt::ApplicationState state) -> void
-  {
-    if (state == Qt::ApplicationSuspended)
-    {
-      session.lock();
-    }
-  }
-
-  // -----------------------------------------------------------------------------------------------
-
-  auto syncOnActivation(SyncClient& sync, Qt::ApplicationState state) -> void
+  auto onApplicationState(SyncClient& sync, Session& session, Qt::ApplicationState state) -> void
   {
     if (state == Qt::ApplicationActive)
     {
       sync.applicationActivated();
+      return;
+    }
+    sync.applicationDeactivated();
+    if (state == Qt::ApplicationSuspended)
+    {
+      session.lock();
     }
   }
 
@@ -129,9 +125,6 @@ namespace
 
     ActivityFilter activity{session};
     application.installEventFilter(&activity);
-    QObject::connect(&application, &QGuiApplication::applicationStateChanged, &session,
-                     [&session](Qt::ApplicationState state) -> void
-                     { lockOnSuspend(session, state); });
 
     AutoType autoType{session};
     auto settings = makeSettings(profileDirectory);
@@ -139,8 +132,8 @@ namespace
     SyncClient sync{session, SyncClient::networkTransport(network)};
     SyncView syncView{sync, session};
     QObject::connect(&application, &QGuiApplication::applicationStateChanged, &sync,
-                     [&sync](Qt::ApplicationState state) -> void
-                     { syncOnActivation(sync, state); });
+                     [&sync, &session](Qt::ApplicationState state) -> void
+                     { onApplicationState(sync, session, state); });
 
     UpdateChecker updates{settings, QStringLiteral(EPM_UPDATE_PUBLIC_KEY),
                           QStringLiteral(EPM_APP_VERSION), UpdateChecker::networkFetch(network),

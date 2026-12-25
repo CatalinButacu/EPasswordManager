@@ -33,7 +33,7 @@ SyncCard {
 
   AppButton {
     text: "Add a device"
-    enabled: card.syncView.synced && !card.syncView.busy
+    enabled: card.syncView.hasRemoteVault && !card.syncView.busy
     Layout.fillWidth: true
     onClicked: card.syncView.pairingCode()
   }
