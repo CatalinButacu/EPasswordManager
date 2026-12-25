@@ -9,6 +9,9 @@ $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($env:EPM_UPDATE_PUBLIC_KEY)) {
   throw 'Set EPM_UPDATE_PUBLIC_KEY before building a release APK.'
 }
+if ($env:EPM_SYNC_BASE_URL -cnotmatch '^https://') {
+  throw 'Set EPM_SYNC_BASE_URL to the https address of the sync server before building a release APK.'
+}
 
 $store = Get-Item -LiteralPath $Keystore
 if ($store -isnot [IO.FileInfo] -or $store.Name -ieq 'debug.keystore') {
@@ -26,7 +29,7 @@ try {
   $aapt2 = Join-Path $buildTools.FullName 'aapt2.exe'
 
   cmake --preset android-release -DEPM_TEST_PROFILE=OFF -DQT_ANDROID_DEPLOYMENT_TYPE=Release `
-    "-DEPM_UPDATE_PUBLIC_KEY=$env:EPM_UPDATE_PUBLIC_KEY"
+    "-DEPM_UPDATE_PUBLIC_KEY=$env:EPM_UPDATE_PUBLIC_KEY" "-DEPM_SYNC_BASE_URL=$env:EPM_SYNC_BASE_URL"
   if ($LASTEXITCODE -ne 0) { throw 'Android Release configure failed.' }
   cmake --build --preset android-release --target apk
   if ($LASTEXITCODE -ne 0) { throw 'Android Release APK build failed.' }

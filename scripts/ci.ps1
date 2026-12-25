@@ -124,6 +124,9 @@ try {
   if ($env:GITHUB_REF_TYPE -eq 'tag' -and [string]::IsNullOrWhiteSpace($env:EPM_UPDATE_PUBLIC_KEY)) {
     throw 'A tagged build needs EPM_UPDATE_PUBLIC_KEY (repository variable).'
   }
+  if ($env:GITHUB_REF_TYPE -eq 'tag' -and [string]::IsNullOrWhiteSpace($env:EPM_SYNC_BASE_URL)) {
+    throw 'A tagged build needs EPM_SYNC_BASE_URL (repository variable).'
+  }
   Invoke-Native 'Build and test' { cmake --workflow --preset windows-release }
 
   Write-Host '== Package =='

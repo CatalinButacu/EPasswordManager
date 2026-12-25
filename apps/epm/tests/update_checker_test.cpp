@@ -1,11 +1,14 @@
 #include <epm/app/update_checker.hpp>
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QList>
+#include <QNetworkAccessManager>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QVariant>
@@ -660,3 +663,45 @@ TEST_CASE("asynchronous update installation reports final results without quitti
   CHECK(probe.quits == 0);
 }
 
+// -------------------------------------------------------------------------------------------------
+
+// A release download is redirected to another host. This checks both network functions against it.
+TEST_CASE("live release download follows the redirect", "[live-download]")
+{
+  const auto address = qEnvironmentVariable("EPM_LIVE_DOWNLOAD_URL");
+  const auto size = qEnvironmentVariable("EPM_LIVE_DOWNLOAD_SIZE").toLongLong();
+  if (address.isEmpty() || size <= 0)
+  {
+    SKIP("Set EPM_LIVE_DOWNLOAD_URL and EPM_LIVE_DOWNLOAD_SIZE to run the live download test.");
+  }
+
+  int argc = 0;
+  const QCoreApplication application{argc, nullptr};
+  QNetworkAccessManager network;
+  const QTemporaryDir folder;
+  REQUIRE(folder.isValid());
+
+  QEventLoop loop;
+  std::optional<QByteArray> fetched;
+  UpdateChecker::networkFetch(network)(QUrl{address}, size,
+                                       [&](std::optional<QByteArray> reply) -> void
+                                       {
+                                         fetched = std::move(reply);
+                                         loop.quit();
+                                       });
+  loop.exec();
+  REQUIRE(fetched.has_value());
+  CHECK(fetched->size() == size);
+
+  bool downloaded = false;
+  const auto path = folder.filePath(QStringLiteral("download.bin"));
+  UpdateChecker::networkDownload(network)(QUrl{address}, size, path, [](qreal) -> void {},
+                                          [&](bool success) -> void
+                                          {
+                                            downloaded = success;
+                                            loop.quit();
+                                          });
+  loop.exec();
+  CHECK(downloaded);
+  CHECK(QFileInfo{path}.size() == size);
+}

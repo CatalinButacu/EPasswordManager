@@ -23,6 +23,8 @@ jobs:
       EPM_VS_VERSION: '[18.0,20.0)'
       # Public half of the update key; a repository variable, not a secret.
       EPM_UPDATE_PUBLIC_KEY: ${{ vars.EPM_UPDATE_PUBLIC_KEY }}
+      # Address of the sync server, a repository variable.
+      EPM_SYNC_BASE_URL: ${{ vars.EPM_SYNC_BASE_URL }}
     defaults:
       run:
         shell: pwsh

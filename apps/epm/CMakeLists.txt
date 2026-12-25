@@ -3,7 +3,7 @@ find_package(unofficial-nayuki-qr-code-generator CONFIG REQUIRED)
 qt_standard_project_setup(REQUIRES 6.12)
 
 set(EPM_UPDATE_PUBLIC_KEY "$ENV{EPM_UPDATE_PUBLIC_KEY}" CACHE STRING "Ed25519 update public key, 64 hex chars")
-set(EPM_SYNC_BASE_URL "" CACHE STRING "HTTPS origin for vault synchronization")
+set(EPM_SYNC_BASE_URL "$ENV{EPM_SYNC_BASE_URL}" CACHE STRING "HTTPS origin for vault synchronization")
 if(NOT EPM_UPDATE_PUBLIC_KEY STREQUAL "")
   string(LENGTH "${EPM_UPDATE_PUBLIC_KEY}" update_key_length)
   if(NOT update_key_length EQUAL 64 OR NOT EPM_UPDATE_PUBLIC_KEY MATCHES "^[0-9a-f]+$")
