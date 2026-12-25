@@ -213,6 +213,43 @@ namespace
     return QByteArray{"product=EPasswordManager\nversion=0.2.0\n"} + platform + "-url=" + url +
         '\n' + platform + "-sha256=" + hash + '\n' + platform + "-size=" + size + '\n';
   }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto liveFetch(QNetworkAccessManager& network, const QUrl& url, qint64 size)
+      -> std::optional<QByteArray>
+  {
+    QEventLoop loop;
+    std::optional<QByteArray> fetched;
+    const auto fetch = UpdateChecker::networkFetch(network);
+
+    fetch(url, size, [&](std::optional<QByteArray> reply) -> void
+    {
+      fetched = std::move(reply);
+      loop.quit();
+    });
+    loop.exec();
+    return fetched;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+
+  auto liveDownload(QNetworkAccessManager& network, const QUrl& url, qint64 size,
+                    const QString& path) -> bool
+  {
+    QEventLoop loop;
+    bool downloaded = false;
+    const auto download = UpdateChecker::networkDownload(network);
+    const auto ignoreProgress = [](qreal) -> void {};
+
+    download(url, size, path, ignoreProgress, [&](bool success) -> void
+    {
+      downloaded = success;
+      loop.quit();
+    });
+    loop.exec();
+    return downloaded;
+  }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -669,7 +706,8 @@ TEST_CASE("asynchronous update installation reports final results without quitti
 TEST_CASE("live release download follows the redirect", "[live-download]")
 {
   const auto address = qEnvironmentVariable("EPM_LIVE_DOWNLOAD_URL");
-  const auto size = qEnvironmentVariable("EPM_LIVE_DOWNLOAD_SIZE").toLongLong();
+  const auto sizeText = qEnvironmentVariable("EPM_LIVE_DOWNLOAD_SIZE");
+  const auto size = sizeText.toLongLong();
   if (address.isEmpty() || size <= 0)
   {
     SKIP("Set EPM_LIVE_DOWNLOAD_URL and EPM_LIVE_DOWNLOAD_SIZE to run the live download test.");
@@ -681,27 +719,16 @@ TEST_CASE("live release download follows the redirect", "[live-download]")
   const QTemporaryDir folder;
   REQUIRE(folder.isValid());
 
-  QEventLoop loop;
-  std::optional<QByteArray> fetched;
-  UpdateChecker::networkFetch(network)(QUrl{address}, size,
-                                       [&](std::optional<QByteArray> reply) -> void
-                                       {
-                                         fetched = std::move(reply);
-                                         loop.quit();
-                                       });
-  loop.exec();
+  const QUrl url{address};
+  const auto fetched = liveFetch(network, url, size);
   REQUIRE(fetched.has_value());
-  CHECK(fetched->size() == size);
+  const auto fetchedSize = fetched->size();
+  CHECK(fetchedSize == size);
 
-  bool downloaded = false;
   const auto path = folder.filePath(QStringLiteral("download.bin"));
-  UpdateChecker::networkDownload(network)(QUrl{address}, size, path, [](qreal) -> void {},
-                                          [&](bool success) -> void
-                                          {
-                                            downloaded = success;
-                                            loop.quit();
-                                          });
-  loop.exec();
+  const bool downloaded = liveDownload(network, url, size, path);
   CHECK(downloaded);
-  CHECK(QFileInfo{path}.size() == size);
+  const QFileInfo info{path};
+  const auto savedSize = info.size();
+  CHECK(savedSize == size);
 }
