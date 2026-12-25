@@ -2,12 +2,13 @@ param(
   [switch]$LiveTest,
   [ValidatePattern('^https://')]
   [string]$Url,
+  [string]$Invite,
   [ValidateRange(1, 65535)]
   [int]$Port = 8765
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Url -and $LiveTest) { throw '-LiveTest runs against the local emulator only.' }
+if ($Url -and $LiveTest -and -not $Invite) { throw 'With -Url, -LiveTest also needs -Invite <code>.' }
 $root = Split-Path -Parent $PSScriptRoot
 $build = 'build\windows\TestProfile'
 $proxy = $null
@@ -65,6 +66,7 @@ try {
 
   if ($Url) {
     $env:EPM_SYNC_BASE_URL = $Url.TrimEnd('/')
+    $inviteCode = $Invite
   }
   else {
     $functionHost = Get-FunctionHost
@@ -82,13 +84,13 @@ try {
     if ($proxy.HasExited) { throw 'The local sync proxy exited during startup.' }
 
     $env:EPM_SYNC_BASE_URL = "http://127.0.0.1:$Port"
-    $invite = & "$PSScriptRoot\sync-server.ps1" invite
-    if ($LASTEXITCODE -ne 0 -or -not $invite) { throw 'Could not get a local sync invite.' }
+    $inviteCode = & "$PSScriptRoot\sync-server.ps1" invite
+    if ($LASTEXITCODE -ne 0 -or -not $inviteCode) { throw 'Could not get a local sync invite.' }
   }
 
   if ($LiveTest) {
     $env:EPM_LIVE_SYNC_URL = $env:EPM_SYNC_BASE_URL
-    $env:EPM_LIVE_SYNC_INVITE = $invite
+    $env:EPM_LIVE_SYNC_INVITE = $inviteCode
     & ctest --test-dir $build -R '^app\.live two-device sync$' --no-tests=error --output-on-failure
     if ($LASTEXITCODE -ne 0) { throw 'The live two-device sync test failed.' }
     return
@@ -106,7 +108,7 @@ try {
     Write-Host 'Make an invite in AWS CloudShell: bash aws-deploy.sh invite 1'
   }
   else {
-    Write-Host "Local single-use invite: $invite"
+    Write-Host "Local single-use invite: $inviteCode"
   }
   Write-Host 'In A: Create a vault, open Sync, create a sync account with the invite, and set up the authenticator.'
   Write-Host 'Save the recovery code, add an entry, then use Sync now and Add a device to get a pairing code.'
