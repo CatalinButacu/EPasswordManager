@@ -1,6 +1,7 @@
 module;
 
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 module epm.health;
