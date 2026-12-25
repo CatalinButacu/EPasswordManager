@@ -123,7 +123,8 @@ hash; the new device can enroll MFA again. Existing signed devices can still rea
 - Blob size: at most 100 KB. A vault of a few hundred entries is far smaller. Larger vaults need chunking later. The DynamoDB item limit (believed to be 400 KB) is still to be verified.
 - 30 requests per minute per device, counted in the device item.
 - One new account per invite.
-- Lambda reserved concurrency: 2. Memory: 128 MB.
+- Lambda memory: 128 MB. Reserved concurrency was 2; a new account has a limit of 10 in total and AWS then allows no reservation, so the account limit is the cap (2026-12-25).
+- `deploy/sync-server/aws-deploy.sh` creates the server from AWS CloudShell and gives the table only the free units that other tables leave.
 - Logs: errors only, with 1-day retention.
 - The owner sets a budget alert in the AWS console (check first that it costs nothing).
 
