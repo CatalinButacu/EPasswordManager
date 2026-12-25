@@ -1,15 +1,11 @@
 #include <epm/app/session.hpp>
 
 #include <QByteArray>
-#include <QClipboard>
-#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QGuiApplication>
 #include <QList>
-#include <QMimeData>
 #include <QString>
 #include <QTemporaryFile>
 #include <QVariantList>
@@ -28,6 +24,11 @@
 #ifdef Q_OS_ANDROID
 #include <QCoreApplication>
 #include <QJniObject>
+#else
+#include <QClipboard>
+#include <QCryptographicHash>
+#include <QGuiApplication>
+#include <QMimeData>
 #endif
 
 import epm.crypto;
@@ -229,6 +230,7 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
+#ifndef Q_OS_ANDROID
   auto hash_of(const QString& text) -> QByteArray
   {
     const QByteArray utf8 = text.toUtf8();
@@ -236,13 +238,14 @@ namespace
   }
 
   // -----------------------------------------------------------------------------------------------
+#endif
 
   auto put_on_clipboard(const QString& text) -> void
   {
 #ifdef Q_OS_ANDROID
     const auto context = QNativeInterface::QAndroidApplication::context();
     const auto value = QJniObject::fromString(text);
-    QJniObject::callStaticMethod<void>("org/epasswordmanager/app/MainActivity", "copySecret",
+    QJniObject::callStaticMethod<void>("org/epasswordmanager/app/ClipboardClearer", "copySecret",
                                       "(Landroid/content/Context;Ljava/lang/String;)V",
                                       context.object<jobject>(), value.object<jstring>());
 #else
@@ -264,6 +267,7 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
+#ifndef Q_OS_ANDROID
   auto clear_copied_secret(QByteArray& copied_hash) -> void
   {
     auto* clipboard = QGuiApplication::clipboard();
@@ -276,6 +280,7 @@ namespace
   }
 
   // -----------------------------------------------------------------------------------------------
+#endif
 
   auto save_joined_blob(QTemporaryFile& temporary, const QFileInfo& info, QByteArrayView blob)
       -> bool
@@ -305,7 +310,7 @@ Session::Session(QString vaultPath)
 // -------------------------------------------------------------------------------------------------
 
 Session::Session(QString vaultPath, std::uint32_t kdfPasses, std::uint32_t kdfMemoryKib,
-                 int autoLockMs, QObject* parent)
+                 int autoLockMs, QObject* parent, [[maybe_unused]] int clipboardClearMs)
     : QObject{parent}, vaultPath_{std::move(vaultPath)}, kdfPasses_{kdfPasses},
       kdfMemoryKib_{kdfMemoryKib},
       state_{std::make_unique<State>()}, entries_{new EntryModel{this}}
@@ -313,6 +318,14 @@ Session::Session(QString vaultPath, std::uint32_t kdfPasses, std::uint32_t kdfMe
   idleTimer_.setSingleShot(true);
   idleTimer_.setInterval(autoLockMs);
   connect(&idleTimer_, &QTimer::timeout, this, &Session::lock);
+
+#ifndef Q_OS_ANDROID
+  clipboardTimer_.setSingleShot(true);
+  clipboardTimer_.setTimerType(Qt::PreciseTimer);
+  clipboardTimer_.setInterval(clipboardClearMs);
+  connect(&clipboardTimer_, &QTimer::timeout, this,
+          [this]() -> void { clear_copied_secret(copiedHash_); });
+#endif
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -883,10 +896,10 @@ auto Session::report() const -> QVariantList
 auto Session::copySecret(const QString& text) -> void
 {
   put_on_clipboard(text);
+#ifndef Q_OS_ANDROID
   copiedHash_ = hash_of(text);
-
-  constexpr int clear_after_ms = 30 * 1000;
-  QTimer::singleShot(clear_after_ms, this, [this]() -> void { clear_copied_secret(copiedHash_); });
+  clipboardTimer_.start();
+#endif
 }
 
 // -------------------------------------------------------------------------------------------------

@@ -1,10 +1,13 @@
 #include <epm/app/session.hpp>
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
+#include <QGuiApplication>
 #include <QString>
 #include <QTemporaryDir>
 #include <QVariantList>
@@ -36,6 +39,17 @@ namespace
     const auto id = model->data(model->index(row, 0), EntryModel::EntryIdRole);
     return id.toString();
   }
+
+  // -----------------------------------------------------------------------------------------------
+
+#ifndef Q_OS_ANDROID
+  auto wait_for(int delayMs) -> void
+  {
+    QEventLoop loop;
+    QTimer::singleShot(delayMs, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+    loop.exec();
+  }
+#endif
 }
 
 TEST_CASE("create, add two entries, close, reopen")
@@ -282,3 +296,31 @@ TEST_CASE("locking an already locked vault does not signal a session change")
   session.lock();
   CHECK(changes == 2);
 }
+
+// -------------------------------------------------------------------------------------------------
+
+#ifndef Q_OS_ANDROID
+TEST_CASE("copying another secret restarts the clipboard clear timer")
+{
+  char name[] = "epm_app_tests";
+  char platform[] = "-platform";
+  char offscreen[] = "offscreen";
+  char* argv[]{name, platform, offscreen, nullptr};
+  int argc = 3;
+  QGuiApplication application{argc, argv};
+  auto* clipboard = QGuiApplication::clipboard();
+
+  constexpr int idle_ms = 5000;
+  constexpr int clear_ms = 400;
+  Session session{{}, fast_passes, fast_memory_kib, idle_ms, nullptr, clear_ms};
+  session.copySecret(QStringLiteral("first"));
+  wait_for(200);
+  session.copySecret(QStringLiteral("second"));
+  wait_for(300);
+  CHECK(clipboard->text() == QStringLiteral("second"));
+
+  wait_for(200);
+  const auto cleared = clipboard->text();
+  CHECK(cleared.isEmpty());
+}
+#endif

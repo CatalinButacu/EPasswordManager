@@ -47,6 +47,10 @@
             android:name="org.epasswordmanager.app.UpdateInstaller"
             android:exported="false" />
 
+        <receiver
+            android:name="org.epasswordmanager.app.ClipboardClearer"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.qtprovider"

@@ -31,7 +31,7 @@ namespace epm::app
     explicit Session(QString vaultPath);
     explicit Session(QString vaultPath, std::uint32_t kdfPasses,
                      std::uint32_t kdfMemoryKib, int autoLockMs = 5 * 60 * 1000,
-                     QObject* parent = nullptr);
+                     QObject* parent = nullptr, int clipboardClearMs = 30 * 1000);
     ~Session() override;
     Session(const Session&) = delete;
     Session(Session&&) = delete;
@@ -102,7 +102,10 @@ namespace epm::app
     std::unique_ptr<State> state_;
     EntryModel* entries_;
     QTimer idleTimer_;
+#ifndef Q_OS_ANDROID
     QByteArray copiedHash_;
+    QTimer clipboardTimer_;
+#endif
   };
 }
 
