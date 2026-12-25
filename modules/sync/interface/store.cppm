@@ -7,6 +7,7 @@ module;
 #include <mutex>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -59,6 +60,11 @@ export namespace epm::sync
     {
       std::optional<std::int64_t> step;
       bool recovery = false;
+    };
+
+    struct StoreBusy : std::runtime_error
+    {
+      using std::runtime_error::runtime_error;
     };
 
     class Store

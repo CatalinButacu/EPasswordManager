@@ -717,6 +717,45 @@ TEST_CASE("sync on activation waits five minutes unless a local edit still needs
 
 // -------------------------------------------------------------------------------------------------
 
+TEST_CASE("sync shows a busy upload error and sends the pending edit on activation")
+{
+  Fixture f;
+  Fixture::Device first{f, QStringLiteral("a")};
+  f.setup(first);
+  const auto title = QStringLiteral("Saved while sync was busy");
+  REQUIRE(first.vault.saveEntry({}, title, {}, {}, {}, {}));
+  REQUIRE(f.respond(f.next()) == 204);
+  REQUIRE(f.respond(f.next()) == 200);
+
+  auto put = f.next();
+  REQUIRE(put.request.method == "PUT");
+  put.reply({503, {{"x-epm-server-time", QByteArray::number(f.now)}}, R"({"error":"busy"})"});
+  QCoreApplication::processEvents();
+  CHECK_FALSE(first.client.busy());
+  CHECK(f.calls.empty());
+
+  CHECK(first.client.error() == QStringLiteral("The sync server is busy. Your change is saved on "
+                                               "this device and will sync later."));
+  CHECK(entryTitle(first.vault, 1) == title);
+
+  first.client.applicationActivated();
+  auto since = f.next();
+  CHECK(since.request.path == "/v1/vault/since/1");
+  REQUIRE(f.respond(std::move(since)) == 204);
+  REQUIRE(f.respond(f.next()) == 200);
+  auto retry = f.next();
+  REQUIRE(retry.request.method == "PUT");
+  REQUIRE(f.respond(std::move(retry)) == 200);
+
+  f.drain();
+  REQUIRE(noError(first.client));
+  first.client.applicationActivated();
+  QCoreApplication::processEvents();
+  CHECK(f.calls.empty());
+}
+
+// -------------------------------------------------------------------------------------------------
+
 TEST_CASE("sync retries conflicts and preserves edits made during a download and upload")
 {
   Fixture f;

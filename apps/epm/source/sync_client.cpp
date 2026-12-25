@@ -286,9 +286,19 @@ namespace
 
   // -----------------------------------------------------------------------------------------------
 
-  auto serverError(int status, const QJsonValue& data) -> QString
+  auto serverError(int status, const QJsonValue& data, bool localChangePending = false) -> QString
   {
     const auto error = data[QStringLiteral("error")].toString();
+    if (status == 503 && error == QStringLiteral("busy"))
+    {
+      if (localChangePending)
+      {
+        return SyncClient::tr("The sync server is busy. Your change is saved on this device "
+                              "and will sync later.");
+      }
+      return SyncClient::tr("The sync server is busy. Try again later.");
+    }
+
     if ((status == 401 || status == 403) && error == QStringLiteral("mfa"))
     {
       return SyncClient::tr("Authenticator setup or verification is required.");
@@ -1142,7 +1152,7 @@ auto SyncClient::State::completeFetch(int status, const QJsonValue& data, const 
   }
   else if (!missingVault(status, base, data))
   {
-    finish(status, serverError(status, data));
+    finish(status, serverError(status, data, localDirty));
     return;
   }
 
@@ -1218,7 +1228,7 @@ auto SyncClient::State::completeUpload(int status, const QJsonValue& data, quint
   if (status != 200)
   {
     mfaRequired = mfaRequired || requiresMfa(status, data);
-    finish(status, serverError(status, data), data);
+    finish(status, serverError(status, data, true), data);
     return;
   }
 

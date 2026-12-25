@@ -446,6 +446,29 @@ namespace
 
 // -------------------------------------------------------------------------------------------------
 
+TEST_CASE("DynamoDB throttling is distinct from other store failures", "[dynamo_store]")
+{
+  using Error = Aws::DynamoDB::DynamoDBErrors;
+  CHECK(sync::is_dynamo_throttling(Error::PROVISIONED_THROUGHPUT_EXCEEDED));
+  CHECK(sync::is_dynamo_throttling(Error::THROTTLING));
+  CHECK(sync::is_dynamo_throttling(Error::REQUEST_LIMIT_EXCEEDED));
+  CHECK_FALSE(sync::is_dynamo_throttling(Error::LIMIT_EXCEEDED));
+  CHECK_FALSE(sync::is_dynamo_throttling(Error::INTERNAL_FAILURE));
+
+  const AwsSession aws;
+  model::CancellationReason reasons[2];
+  reasons[0].SetCode("ConditionalCheckFailed");
+  reasons[1].SetCode("TransactionConflict");
+  CHECK_FALSE(sync::is_dynamo_throttling(Error::TRANSACTION_CANCELED, reasons));
+  reasons[1].SetCode("ThrottlingError");
+  CHECK(sync::is_dynamo_throttling(Error::TRANSACTION_CANCELED, reasons));
+
+  reasons[1].SetCode("ProvisionedThroughputExceeded");
+  CHECK(sync::is_dynamo_throttling(Error::TRANSACTION_CANCELED, reasons));
+}
+
+// -------------------------------------------------------------------------------------------------
+
 TEST_CASE("DynamoDB persists sync state", "[dynamo_store]")
 {
   if (!has_dynamo_endpoint())

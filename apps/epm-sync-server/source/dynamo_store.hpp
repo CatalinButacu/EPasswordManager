@@ -3,16 +3,22 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <aws/dynamodb/DynamoDBClient.h>
+#include <aws/dynamodb/model/CancellationReason.h>
 
 import epm.sync;
 
 namespace epm::sync
 {
+  [[nodiscard]] auto is_dynamo_throttling(
+      Aws::DynamoDB::DynamoDBErrors error,
+      std::span<const Aws::DynamoDB::Model::CancellationReason> reasons = {}) -> bool;
+
   class DynamoStore final : public Store
   {
   public:

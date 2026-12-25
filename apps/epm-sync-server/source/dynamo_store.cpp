@@ -1,5 +1,6 @@
 #include "dynamo_store.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
@@ -7,6 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <aws/core/client/DefaultRetryStrategy.h>
 #include <aws/dynamodb/model/DeleteItemRequest.h>
 #include <aws/dynamodb/model/GetItemRequest.h>
 #include <aws/dynamodb/model/PutItemRequest.h>
@@ -356,6 +358,10 @@ namespace
       const auto& error = outcome.GetError();
       const auto& name = error.GetExceptionName();
       const auto* detail = name.c_str();
+      if (epm::sync::is_dynamo_throttling(error.GetErrorType()))
+      {
+        throw epm::sync::StoreBusy(detail);
+      }
       throw std::runtime_error(std::string("DynamoDB ") + operation + ": " + detail);
     }
   }
@@ -401,6 +407,11 @@ namespace
     {
       const auto canceled = error.GetModeledError<model::TransactionCanceledException>();
       const auto& reasons = canceled.GetCancellationReasons();
+      if (epm::sync::is_dynamo_throttling(DynamoError::TRANSACTION_CANCELED, reasons))
+      {
+        throw epm::sync::StoreBusy("DynamoDB transaction throttled");
+      }
+
       const auto& items = request.GetTransactItems();
       const auto item_count = items.size();
       const auto reason_count = reasons.size();
@@ -415,9 +426,8 @@ namespace
       throw std::runtime_error(std::string("DynamoDB ") + operation + ": " + detail);
     }
 
-    const auto& name = error.GetExceptionName();
-    const auto* detail = name.c_str();
-    throw std::runtime_error(std::string("DynamoDB ") + operation + ": " + detail);
+    require_success(outcome, operation);
+    return true;
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -454,6 +464,25 @@ namespace
 
 // -------------------------------------------------------------------------------------------------
 
+auto epm::sync::is_dynamo_throttling(DynamoError error,
+                                   std::span<const model::CancellationReason> reasons) -> bool
+{
+  if (error == DynamoError::PROVISIONED_THROUGHPUT_EXCEEDED ||
+      error == DynamoError::THROTTLING || error == DynamoError::REQUEST_LIMIT_EXCEEDED)
+  {
+    return true;
+  }
+
+  const auto throttled = [](const model::CancellationReason& reason) -> bool
+  {
+    const auto& code = reason.GetCode();
+    return code == "ThrottlingError" || code == "ProvisionedThroughputExceeded";
+  };
+  return error == DynamoError::TRANSACTION_CANCELED && std::ranges::any_of(reasons, throttled);
+}
+
+// -------------------------------------------------------------------------------------------------
+
 epm::sync::DynamoStore::DynamoStore() : DynamoStore(required_table())
 {
 }
@@ -470,6 +499,8 @@ epm::sync::DynamoStore::DynamoStore(std::string_view table)
 auto epm::sync::DynamoStore::client_configuration() -> Aws::DynamoDB::DynamoDBClientConfiguration
 {
   Aws::DynamoDB::DynamoDBClientConfiguration config;
+  config.retryStrategy = Aws::MakeShared<Aws::Client::DefaultRetryStrategy>("epm-dynamo", 0);
+  config.httpRequestTimeoutMs = 1'000;
   if (const auto* region = std::getenv("AWS_REGION"); region != nullptr && *region != '\0')
   {
     config.region = region;

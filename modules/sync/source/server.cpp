@@ -845,6 +845,10 @@ try
   }
   return dispatch_authenticated(request, store, route, path, *device);
 }
+catch (const StoreBusy&)
+{
+  return error(request, 503, "busy");
+}
 catch (const json::exception&)
 {
   return error(request, 400, "json");
