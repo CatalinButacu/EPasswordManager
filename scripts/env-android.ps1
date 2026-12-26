@@ -25,3 +25,6 @@ foreach ($path in $env:EPM_QT_ANDROID, $env:ANDROID_NDK_ROOT, $env:JAVA_HOME) {
   if (-not $path -or -not (Test-Path $path)) { throw "Android tool not found: $path" }
 }
 $env:PATH = (Join-Path $env:ANDROID_SDK_ROOT 'platform-tools') + ';' + $env:PATH
+# CMake 4.5 takes the C++ standard library module from any g++ on PATH, also in a cross build.
+$env:PATH = ($env:PATH -split ';' |
+    Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $_ 'g++.exe') -ErrorAction SilentlyContinue) }) -join ';'
