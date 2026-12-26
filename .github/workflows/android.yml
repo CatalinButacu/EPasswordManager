@@ -1,0 +1,49 @@
+name: Android
+
+# Tags are left out: a release APK is signed on the owner's PC, not here.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      EPM_VS_VERSION: '[18.0,20.0)'
+      # Address of the sync server, a repository variable.
+      EPM_SYNC_BASE_URL: ${{ vars.EPM_SYNC_BASE_URL }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tools/qt
+            tools/vcpkg/cache
+          key: android-${{ hashFiles('scripts/ci-android.ps1', 'scripts/ci-common.ps1', 'scripts/ci-requirements.txt', 'vcpkg.json', 'modules/*/vcpkg.json') }}
+          restore-keys: android-
+
+      - run: ./scripts/ci-android.ps1
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/android-test/*.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

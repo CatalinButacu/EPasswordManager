@@ -5,6 +5,7 @@ param(
 )
 
 . (Join-Path $PSScriptRoot 'env.ps1')
+. (Join-Path $PSScriptRoot 'java-home.ps1')
 
 $tools = Join-Path (Split-Path -Parent $PSScriptRoot) 'tools'
 $env:EPM_QT_ANDROID = Join-Path $tools "qt\6.12.1\android_$Abi"
@@ -16,7 +17,7 @@ $env:ANDROID_USER_HOME = Join-Path $tools 'android\home'
 $env:ANDROID_AVD_HOME = Join-Path $env:ANDROID_USER_HOME 'avd'
 $env:GRADLE_USER_HOME = Join-Path $tools 'android\gradle'
 $env:GRADLE_OPTS = '-Dorg.gradle.daemon=false'
-$env:JAVA_HOME = (Get-ChildItem (Join-Path $tools 'jdk') -Directory -Filter 'jdk-21*' | Select-Object -First 1).FullName
+$env:JAVA_HOME = Get-JavaHome
 # CMake reads backslashes in these paths as escape characters.
 $env:EPM_QT_DESKTOP = $env:EPM_QT_DESKTOP.Replace('\', '/')
 $env:EPM_QT_ANDROID = $env:EPM_QT_ANDROID.Replace('\', '/')

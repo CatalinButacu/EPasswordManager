@@ -38,18 +38,16 @@ jobs:
           path: |
             tools/qt
             tools/vcpkg/cache
-          key: windows-${{ hashFiles('scripts/ci.ps1', 'scripts/ci-requirements.txt', 'vcpkg.json', 'modules/*/vcpkg.json') }}
+          key: windows-${{ hashFiles('scripts/ci.ps1', 'scripts/ci-common.ps1', 'scripts/ci-requirements.txt', 'vcpkg.json', 'modules/*/vcpkg.json') }}
           restore-keys: windows-
 
       - run: ./scripts/ci.ps1
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: EPasswordManager-windows-x64
-          path: |
-            out/package/*.zip
-            out/package/*.exe
-            out/package/SHA256SUMS.txt
+          # One installer, not zipped. The file name is the artifact name.
+          path: out/package/*.exe
+          archive: false
           if-no-files-found: error
           retention-days: 30
 

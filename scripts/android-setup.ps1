@@ -1,15 +1,17 @@
 # Installs the Android SDK, NDK and one emulator into tools\android.
 # Run it yourself: installing means that you accept the Android SDK terms.
+# -BuildOnly leaves out the emulator, for a machine that only builds the APK.
+param([switch]$BuildOnly)
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $root = Split-Path -Parent $PSScriptRoot
 $android = Join-Path $root 'tools\android'
 $sdk = Join-Path $android 'sdk'
-$jdk = Get-ChildItem (Join-Path $root 'tools\jdk') -Directory -Filter 'jdk-21*' | Select-Object -First 1
-if (-not $jdk) { throw 'Java 21 is missing in tools\jdk.' }
+. (Join-Path $PSScriptRoot 'java-home.ps1')
 
-$env:JAVA_HOME = $jdk.FullName
+$env:JAVA_HOME = Get-JavaHome
 $env:ANDROID_HOME = $sdk
 $env:ANDROID_SDK_ROOT = $sdk
 $env:ANDROID_USER_HOME = Join-Path $android 'home'
@@ -36,14 +38,19 @@ if (-not (Test-Path $sdkmanager)) {
 
 # Versions for Qt 6.12 (doc.qt.io, "Android configure dev environment").
 # Installing means that you accept https://developer.android.com/studio/terms
+$packages = 'platform-tools', 'platforms/android-37.0', 'build-tools/37.0.0', 'ndk/30.0.16248370'
+$folders = 'platform-tools', 'platforms\android-37.0', 'build-tools\37.0.0', 'ndk\30.0.16248370'
+if (-not $BuildOnly) {
+  $packages += 'emulator', 'system-images/android-37.0/google_apis/x86_64'
+  $folders += 'emulator', 'system-images\android-37.0\google_apis\x86_64'
+}
 $android_cli = Join-Path $sdk 'cmdline-tools\latest\bin\android.exe'
-& $android_cli --no-metrics "--sdk=$sdk" sdk install 'platform-tools' 'platforms/android-37.0' `
-  'build-tools/37.0.0' 'ndk/30.0.16248370' 'emulator' 'system-images/android-37.0/google_apis/x86_64'
+& $android_cli --no-metrics "--sdk=$sdk" sdk install @packages
 if ($LASTEXITCODE -ne 0) { throw 'The Android packages were not installed.' }
-foreach ($folder in 'platforms\android-37.0', 'build-tools\37.0.0', 'ndk\30.0.16248370',
-  'system-images\android-37.0\google_apis\x86_64') {
+foreach ($folder in $folders) {
   if (-not (Test-Path (Join-Path $sdk $folder))) { throw "Missing after install: $folder" }
 }
+if ($BuildOnly) { return }
 
 # The inner quotes stop avdmanager.bat from splitting the name at each ';'.
 $avdmanager = Join-Path $sdk 'cmdline-tools\latest\bin\avdmanager.bat'
